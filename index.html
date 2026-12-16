@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agendamento — Barbearia Upgrade · Assu, RN</title>
+<meta name="description" content="Agende seu horário na Barbearia Upgrade, Assu, RN. Corte R$50 · Barba R$50 · Combo R$100. Visagismo na prática.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="logo">upgrade<small>BARBEARIA · ASSU / RN</small></div>
+  <p>Visagismo · Corte · Barba · Combo</p>
+  <div class="banner">
+    <span class="tag">Agendamento online</span>
+    <h1>Agende seu horário <span>sem sair daqui</span></h1>
+    <p>Escolha o serviço, o dia e o horário, confirme na página e pronto — seu horário já cai direto na agenda do barbeiro. Sem WhatsApp, sem espera.</p>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- Aviso quando o backend ainda não foi configurado -->
+  <div id="noApi" class="alert warn hidden">
+    <b>Agendamento ainda não ligado.</b><br>
+    Esta página ainda não foi ligada ao servidor de agendamentos. Não faça uma reserva por aqui agora — o agendamento não seria salvo. Fale com a barbearia pelo WhatsApp (84) 99641-7118.
+  </div>
+  <div id="apiError" class="alert err hidden"></div>
+
+  <nav class="pillnav" id="mainNav">
+    <button data-view="book" class="active" type="button">Agendar</button>
+    <button data-view="mine" type="button">Meus agendamentos</button>
+    <button data-view="socio" type="button">Sócio Upgrade</button>
+    <button data-view="barber" type="button">Barbeiro</button>
+  </nav>
+
+  <!-- ============ CLIENTE: AGENDAR ============ -->
+  <section id="view-book">
+    <div class="card">
+      <h2>1 · Identifique-se</h2>
+      <p class="sub">Digite seu WhatsApp. Se você já é cliente ou sócio, o sistema encontra seu cadastro e aplica seu preço automaticamente.</p>
+      <label for="phone">Seu WhatsApp (só números)</label>
+      <input id="phone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" autocomplete="tel">
+      <div id="identifyBox" class="hidden" style="margin-top:10px">
+        <div id="identifyResult"></div>
+        <div id="newNameBox" class="hidden">
+          <label for="clientName">Seu nome completo</label>
+          <input id="clientName" type="text" placeholder="Ex.: João Silva" autocomplete="name">
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn btn-green" id="btnIdentify" type="button">Identificar</button>
+      </div>
+    </div>
+
+    <div class="card hidden" id="bookingCard">
+      <h2>2 · Escolha o serviço</h2>
+      <p class="sub" id="whoLine"></p>
+      <div id="services"></div>
+      <div id="comboNote" class="combo-note hidden"></div>
+
+      <h3>3 · Escolha o dia</h3>
+      <div class="days" id="days"></div>
+
+      <h3>4 · Escolha o horário</h3>
+      <p class="sub">Funcionamento: 9h às 21h, todos os dias. Último horário de corte/barba: 20h30. Último combo: 20h.</p>
+      <div class="slots" id="slots"></div>
+
+      <h3>Lembrete no WhatsApp</h3>
+      <p class="sub">O barbeiro recebe o lembrete pronto para enviar. Padrão: 30 min antes.</p>
+      <div class="reminder" id="reminderRow">
+        <button type="button" data-min="">Sem lembrete</button>
+        <button type="button" data-min="15">15 min antes</button>
+        <button type="button" data-min="30" class="active">30 min antes</button>
+        <button type="button" data-min="60">1 h antes</button>
+      </div>
+
+      <div class="summary" id="summary"></div>
+      <button class="btn btn-gold" id="btnConfirm" type="button">Confirmar agendamento</button>
+      <p class="muted center small" style="margin:10px 0 0">Ao confirmar, o horário já fica reservado na agenda da barbearia. Não é preciso confirmar pelo WhatsApp.</p>
+    </div>
+  </section>
+
+  <!-- ============ MEUS AGENDAMENTOS ============ -->
+  <section id="view-mine" class="hidden">
+    <div class="card">
+      <h2>Meus agendamentos</h2>
+      <p class="sub">Digite o mesmo WhatsApp usado na reserva para ver, confirmar, remarcar ou cancelar.</p>
+      <label for="minePhone">Seu WhatsApp (só números)</label>
+      <input id="minePhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999">
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn btn-green" id="btnMine" type="button">Ver meus agendamentos</button>
+      </div>
+      <div id="mineList" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- ============ SÓCIO UPGRADE ============ -->
+  <section id="view-socio" class="hidden">
+    <div class="card socio-cta">
+      <h3>Sócio Upgrade — R$ 199 por ano</h3>
+      <p>Preço cheio continua aparecendo. O desconto é real, no seu bolso a cada visita — não acumula dentro do aplicativo. Na entrada do aplicativo você vê quanto já economizou esse ano.</p>
+      <table class="prices" style="color:#fff">
+        <tr><th>Serviço</th><th>Avulso</th><th>Sócio seg–ter</th><th>Sócio qua–dom</th></tr>
+        <tr><td>Corte</td><td>R$ 50</td><td>R$ 30</td><td>R$ 40</td></tr>
+        <tr><td>Barba</td><td>R$ 50</td><td>R$ 30</td><td>R$ 40</td></tr>
+        <tr><td>Combo corte + barba</td><td>R$ 100</td><td>R$ 50</td><td>R$ 70</td></tr>
+        <tr><td>Sobrancelha</td><td>R$ 20</td><td>R$ 10</td><td>R$ 10</td></tr>
+        <tr><td>Progressiva</td><td>R$ 80</td><td>R$ 80</td><td>R$ 80</td></tr>
+      </table>
+      <p style="margin-top:10px">Com 4 combos de segunda ou terça, a anuidade já se paga. Renovação antecipada, no último mês antes de vencer: 20% off — <b>R$ 159</b> em vez de R$ 199, e o ano novo soma ao vencimento atual, sem perder dias.</p>
+    </div>
+    <div class="card">
+      <h2>Quero ser Sócio Upgrade</h2>
+      <p class="sub">Informe seu WhatsApp e seu CPF. O CPF aparece só para o barbeiro, para confirmar quem é o sócio — nunca aparece para o cliente.</p>
+      <label for="socioPhone">Seu WhatsApp (só números)</label>
+      <input id="socioPhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999">
+      <label for="socioName">Seu nome completo</label>
+      <input id="socioName" type="text" placeholder="Ex.: João Silva">
+      <label for="socioCpf">Seu CPF</label>
+      <input id="socioCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14">
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn btn-gold" id="btnSocio" type="button">Quero ser sócio — R$ 199/ano</button>
+      </div>
+      <div id="socioResult" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- ============ BARBEIRO ============ -->
+  <section id="view-barber" class="hidden">
+    <div class="card" id="pinCard">
+      <h2>Área do barbeiro</h2>
+      <p class="sub">Digite o PIN para ver a agenda, os sócios e os recebimentos. O PIN inicial é 1234 — troque-o no primeiro acesso, em Ajustes.</p>
+      <label for="pin">PIN (4 a 8 dígitos)</label>
+      <input id="pin" type="password" inputmode="numeric" placeholder="••••" maxlength="8">
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn btn-green" id="btnPin" type="button">Entrar</button>
+      </div>
+      <p id="pinMsg" class="muted small"></p>
+    </div>
+
+    <div id="staffArea" class="hidden">
+      <div class="card">
+        <div class="btn-row">
+          <button class="btn btn-green" id="btnToday" type="button">Hoje</button>
+          <button class="btn btn-ghost" id="btnPrevDay" type="button">◀ Dia anterior</button>
+          <button class="btn btn-ghost" id="btnNextDay" type="button">Próximo dia ▶</button>
+        </div>
+        <h2 id="staffDateTitle" style="margin-top:14px"></h2>
+        <input id="staffDate" type="date">
+        <div id="staffSummary" style="margin-top:10px"></div>
+        <h3>Agenda do dia — 9h às 21h</h3>
+        <div class="timeline" id="timeline"></div>
+        <h3>Bloquear horário</h3>
+        <p class="sub">Ex.: almoço, folga, compromisso. Bloquear exige um motivo. Não é possível bloquear por cima de um agendamento.</p>
+        <div class="btn-row">
+          <input id="blockStart" type="text" placeholder="Início (ex.: 12:00)">
+          <input id="blockEnd" type="text" placeholder="Fim (ex.: 13:00)">
+        </div>
+        <input id="blockReason" type="text" placeholder="Motivo do bloqueio" style="margin-top:8px">
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-ghost" id="btnBlock" type="button">Bloquear horário</button>
+        </div>
+        <h3>Lembretes de WhatsApp de hoje</h3>
+        <div id="reminders"></div>
+      </div>
+
+      <div class="card">
+        <h2>Sócios Upgrade</h2>
+        <div id="membersList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Ajustes</h2>
+        <p class="sub">Chave Pix para receber a anuidade do Sócio Upgrade. Mostrada só aqui, para o barbeiro.</p>
+        <div class="pixbox">Chave Pix (CNPJ): <code>62.000.184/0001-47</code><br>
+        <button class="btn btn-ghost" id="btnCopyPix" type="button" style="margin-top:10px">Copiar chave Pix</button></div>
+        <h3>Trocar o PIN</h3>
+        <label for="newPin">Novo PIN (4 a 8 dígitos)</label>
+        <input id="newPin" type="password" inputmode="numeric" maxlength="8" placeholder="Novo PIN">
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-green" id="btnChangePin" type="button">Trocar PIN</button>
+          <button class="btn btn-ghost" id="btnLogout" type="button">Sair</button>
+        </div>
+        <p id="settingsMsg" class="muted small"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SUCESSO ============ -->
+  <section id="view-success" class="hidden">
+    <div class="success">
+      <div class="check">✓</div>
+      <h2>Horário reservado</h2>
+      <p id="successText"></p>
+      <p>Ele já caiu direto na agenda do barbeiro. Não é preciso confirmar pelo WhatsApp.</p>
+      <div class="btn-row" style="margin-top:16px">
+        <button class="btn btn-gold" id="btnSuccessMine" type="button">Gerenciar meu horário</button>
+        <button class="btn btn-green" id="btnSuccessNew" type="button">Novo agendamento</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="bottombar" id="bottombar">
+  <div class="inner">
+    <p class="invite">Sócio Upgrade: <b>4 combos de seg–ter pagam a anuidade de R$ 199</b> — <a href="#" id="bottomSocio">Quero ser sócio</a></p>
+    <button class="btn btn-gold" id="bottomConfirm" type="button">Confirmar agendamento</button>
+  </div>
+</div>
+
+<footer>
+  Barbearia Upgrade — Av. Senador João Câmara, 751, Centro, Assu/RN<br>
+  WhatsApp (84) 99641-7118 · Instagram @barbearia_upgrade<br>
+  Funcionamento: todos os dias, 9h às 21h
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+/* Barbearia Upgrade — Agendamento externo
+   Design travado: verde escuro, dourado, logomarca "upgrade" dourada.
+   Não use outra paleta. */
+:root{
+  --green:#14261b; --green2:#1d3a28; --green3:#0e1d13;
+  --gold:#c9a86a; --gold2:#e8c987; --gold3:#9a7b3f;
+  --cream:#f6f1e7; --ink:#1c241f; --muted:#7a8478;
+  --card:#ffffff; --line:#e5ddcc; --danger:#b3261e; --ok:#1e7a3c;
+  --radius:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:Archivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--cream); color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+a{color:var(--green2)}
+
+/* ---------- header / banner ---------- */
+.topbar{
+  background:linear-gradient(180deg,var(--green),var(--green3));
+  color:var(--cream); padding:18px 16px 0; text-align:center;
+}
+.logo{font-size:42px;letter-spacing:.04em;line-height:1;
+  background:linear-gradient(180deg,#f3dd9a,#c9a86a 55%,#8f6f33);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  font-weight:800;font-style:italic}
+.logo small{font-size:.42em;letter-spacing:.28em;font-style:normal;display:block;margin-top:2px}
+.topbar p{color:#d8cfae;font-size:13px;margin:8px 0 0;letter-spacing:.12em;text-transform:uppercase}
+.banner{
+  margin:16px auto 0; max-width:520px; border-radius:18px; overflow:hidden;
+  background:linear-gradient(120deg,#234732,#0e1d13 70%);
+  border:1px solid rgba(201,168,106,.55); padding:22px 18px; text-align:left;
+  box-shadow:0 10px 30px rgba(0,0,0,.25);
+}
+.banner h1{margin:0;color:#fff;font-size:22px;line-height:1.25}
+.banner h1 span{color:var(--gold2)}
+.banner p{margin:8px 0 0;color:#cfd8c8;font-size:14px;line-height:1.5}
+.banner .tag{display:inline-block;margin-bottom:8px;font-size:11px;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--gold2);border:1px solid var(--gold3);
+  padding:4px 8px;border-radius:999px}
+
+/* ---------- layout ---------- */
+.wrap{max-width:560px;margin:0 auto;padding:16px 14px 110px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;margin:0 0 14px;box-shadow:0 2px 10px rgba(20,38,27,.06)}
+.card h2{margin:0 0 4px;font-size:18px;color:var(--green)}
+.card h3{margin:14px 0 8px;font-size:15px;color:var(--green)}
+.card .sub{color:var(--muted);font-size:13px;line-height:1.5;margin:0 0 10px}
+.pillnav{display:flex;gap:8px;margin:0 0 14px}
+.pillnav button{flex:1;border:1px solid var(--line);background:#fff;border-radius:999px;
+  padding:10px 6px;font-size:13px;font-weight:700;color:var(--green)}
+.pillnav button.active{background:var(--green);color:var(--gold2);border-color:var(--green)}
+.hidden{display:none!important}
+.muted{color:var(--muted);font-size:13px}
+.small{font-size:12px}
+.center{text-align:center}
+.gold{color:var(--gold3)}
+.strike{text-decoration:line-through;color:var(--muted)}
+
+/* ---------- services ---------- */
+.svc{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  border:1px solid var(--line);border-radius:12px;padding:12px;margin:0 0 8px;background:#fff}
+.svc.on{border-color:var(--gold);background:#fdf8ec;box-shadow:0 0 0 1px var(--gold)}
+.svc b{display:block;font-size:15px}
+.svc span{font-size:12px;color:var(--muted)}
+.svc .price{text-align:right;white-space:nowrap}
+.svc .price b{font-size:15px}
+.svc .price .strike{font-size:12px;display:block}
+.svc button{border:1px solid var(--gold);background:#fff;color:var(--green);
+  border-radius:999px;padding:8px 12px;font-weight:700}
+.svc.on button{background:var(--green);color:var(--gold2);border-color:var(--green)}
+.combo-note{background:#fdf8ec;border:1px solid var(--gold);color:#6b5220;
+  border-radius:10px;padding:10px;font-size:13px;margin:8px 0}
+
+/* ---------- form ---------- */
+label{display:block;font-size:13px;font-weight:700;color:var(--green);margin:12px 0 6px}
+input[type=text],input[type=tel],input[type=date],input[type=password],select,textarea{
+  width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:15px;background:#fff}
+input:focus,select:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.days{display:flex;gap:6px;overflow-x:auto;padding:4px 0}
+.days button{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:12px;
+  padding:9px 10px;text-align:center;min-width:62px}
+.days button b{display:block;font-size:14px}
+.days button span{font-size:11px;color:var(--muted)}
+.days button.active{background:var(--green);color:#fff;border-color:var(--green)}
+.days button.active span{color:var(--gold2)}
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.slots button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 4px;font-size:14px}
+.slots button.active{background:var(--green);color:var(--gold2);border-color:var(--green);font-weight:700}
+.slots button:disabled{opacity:.38;text-decoration:line-through;cursor:not-allowed}
+.reminder{display:flex;gap:8px;flex-wrap:wrap}
+.reminder button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 12px;font-size:13px}
+.reminder button.active{background:var(--green);color:var(--gold2);border-color:var(--green)}
+
+/* ---------- summary / buttons ---------- */
+.summary{background:var(--green);color:#fff;border-radius:14px;padding:14px;margin:14px 0}
+.summary .row{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
+.summary .row.total{border-top:1px solid rgba(255,255,255,.25);margin-top:8px;padding-top:10px;font-size:17px;font-weight:800}
+.summary .row.total .save{color:var(--gold2);font-size:13px;font-weight:700}
+.btn{display:block;width:100%;border:0;border-radius:999px;padding:15px;font-size:16px;font-weight:800}
+.btn-gold{background:linear-gradient(180deg,var(--gold2),var(--gold));color:#241d08}
+.btn-green{background:var(--green);color:var(--gold2)}
+.btn-ghost{background:#fff;border:1px solid var(--line);color:var(--green)}
+.btn-danger{background:#fff;border:1px solid var(--danger);color:var(--danger)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-row{display:flex;gap:8px}
+.btn-row .btn{flex:1}
+
+/* ---------- sticky bottom bar ---------- */
+.bottombar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);
+  padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:20;box-shadow:0 -4px 18px rgba(0,0,0,.08)}
+.bottombar .inner{max-width:560px;margin:0 auto}
+.bottombar .invite{font-size:12px;color:var(--muted);text-align:center;margin:0 0 8px}
+.bottombar .invite b{color:var(--green)}
+
+/* ---------- socio ---------- */
+table.prices{width:100%;border-collapse:collapse;font-size:13px}
+table.prices th,table.prices td{border-bottom:1px solid var(--line);padding:8px 4px;text-align:left}
+table.prices th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+table.prices td:last-child,table.prices th:last-child{text-align:right}
+.socio-cta{background:linear-gradient(120deg,#234732,#0e1d13);color:#fff;border-radius:14px;padding:16px}
+.socio-cta h3{color:var(--gold2);margin:0 0 6px}
+.socio-cta p{color:#d8e0d2;font-size:13px;line-height:1.55;margin:0 0 12px}
+.pixbox{background:#fdf8ec;border:1px dashed var(--gold);border-radius:10px;padding:12px;
+  font-size:14px;word-break:break-all}
+.pixbox code{font-weight:800}
+
+/* ---------- timeline (barber) ---------- */
+.timeline{position:relative;border-left:2px solid var(--line);margin:8px 0 8px 6px;padding-left:12px}
+.hour{position:relative;padding:7px 0 7px 4px;color:var(--muted);font-size:12px;border-bottom:1px dashed #eee}
+.band{background:#fdf3d0;border:1px solid var(--gold);border-left:5px solid var(--gold);
+  border-radius:10px;padding:10px;margin:8px 0}
+.band.done{background:#e6f4ea;border-color:#9ecfa8;border-left-color:var(--ok)}
+.band.blocked{background:repeating-linear-gradient(45deg,#f3f3f3,#f3f3f3 8px,#ececec 8px,#ececec 16px);
+  border-color:#ccc;border-left-color:#999;color:var(--muted)}
+.band b{font-size:14px}
+.band .meta{font-size:12px;color:var(--muted);margin-top:2px}
+.band .actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.band .actions button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:700}
+.nowline{color:var(--danger);font-weight:800;font-size:12px}
+
+/* ---------- success / alerts ---------- */
+.success{background:var(--green);color:#fff;border-radius:16px;padding:26px 18px;text-align:center}
+.success .check{font-size:44px;line-height:1}
+.success h2{color:var(--gold2);margin:10px 0 6px}
+.success p{color:#d8e0d2;line-height:1.55;font-size:14px}
+.alert{border-radius:10px;padding:12px;font-size:13px;line-height:1.5;margin:0 0 12px}
+.alert.warn{background:#fff4d6;border:1px solid #e8c987;color:#6b5220}
+.alert.err{background:#fdecea;border:1px solid #f0b4ae;color:#7a1a14}
+.alert.ok{background:#e6f4ea;border:1px solid #9ecfa8;color:#14532a}
+.kv{display:flex;justify-content:space-between;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
+.kv:last-child{border-bottom:0}
+footer{max-width:560px;margin:0 auto;padding:0 14px 24px;text-align:center;color:var(--muted);font-size:12px;line-height:1.6}
+@media (max-width:380px){.slots{grid-template-columns:repeat(3,1fr)}.logo{font-size:36px}}
