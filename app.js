@@ -19,6 +19,13 @@ const CONFIG = {
   OPEN_HOUR: 9, CLOSE_HOUR: 21, SLOT_MIN: 30,
   DAYS_AHEAD: 14,
 };
+/* Data de HOJE no horário local. Nunca usar new Date().toISOString()
+   para "hoje": depois das 21h ele já é o dia seguinte em UTC. */
+function localToday(){
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+}
+
 
 /* ---------- preços e regras (iguais aos da Agenda da Barbearia) ---------- */
 const PRICES = {
@@ -67,7 +74,7 @@ function priceComanda(services, isMember, dateStr){
   return { services: norm, total: tot, full: ful, saving: ful - tot, minutes: min };
 }
 function money(v){ return "R$ " + v.toFixed(0); }
-function onlyDigits(v){ return (v || "").replace(/\D/g, ""); }
+function onlyDigits(v){ return String(v == null ? "" : v).replace(/\D/g, ""); }
 function fmtPhone(d){ d = onlyDigits(d); if (d.length === 11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`; return d; }
 function addMinutes(hhmm, min){
   const [h, m] = hhmm.split(":").map(Number);
@@ -140,8 +147,8 @@ function renderServices(){
   if (note){
     if (state.services.has("corte") && state.services.has("barba")){
       note.classList.remove("hidden");
-      const table = priceTable(state.isMember, state.date || new Date().toISOString().slice(0, 10));
-      note.textContent = `Combo aplicado: corte + barba na mesma comanda vira combo — ${money(table.combo)} (${isSegTer(state.date || new Date().toISOString().slice(0,10)) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}), nunca R$ 30 + R$ 30.`;
+      const table = priceTable(state.isMember, state.date || localToday());
+      note.textContent = `Combo aplicado: corte + barba na mesma comanda vira combo — ${money(table.combo)} (${isSegTer(state.date || localToday()) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}), nunca R$ 30 + R$ 30.`;
     } else note.classList.add("hidden");
   }
 }
@@ -182,8 +189,8 @@ async function loadAvailability(){
 function renderTimes(){
   const box = $("times"); box.innerHTML = "";
   const now = new Date();
-  const isToday = state.date === now.toISOString().slice(0, 10);
-  const pricing = priceComanda([...state.services], state.isMember, state.date || new Date().toISOString().slice(0, 10));
+  const isToday = state.date === localToday();
+  const pricing = priceComanda([...state.services], state.isMember, state.date || localToday());
   let anyEnabled = false;
   for (let mins = 9 * 60; mins <= 20 * 60 + 30; mins += 30){
     const h = Math.floor(mins / 60), mm = mins % 60;
@@ -226,7 +233,7 @@ function socioTotalsForSelection(){
   return { seg: seg.total, qua: qua.total, saving: Math.max(seg.saving, qua.saving), single: sel.length === 1 };
 }
 function updateSummary(){
-  const p = priceComanda([...state.services], state.isMember, state.date || new Date().toISOString().slice(0, 10));
+  const p = priceComanda([...state.services], state.isMember, state.date || localToday());
   $("sum-service").textContent = p.services.length ? p.services.map(s => SERVICE_LABEL[s]).join(" + ") : "—";
   const d = state.date ? new Date(state.date + "T12:00:00") : null;
   $("sum-day").textContent = d ? DOW_SHORT[d.getDay()] + ", " + d.getDate() + " de " + MONTHS_SHORT[d.getMonth()] : "—";
@@ -392,7 +399,10 @@ async function loadMine(){
       div.querySelectorAll("button").forEach(btn => btn.addEventListener("click", async () => {
         try {
           if (btn.dataset.act === "confirm"){ await api("confirmMyAppointment", { phone, id: a.id }); alert("Presença confirmada. Até lá!"); }
-          if (btn.dataset.act === "cancel" && confirm("Cancelar esse agendamento?")){ await api("cancelMyAppointment", { phone, id: a.id }); }
+          if (btn.dataset.act === "cancel"){
+            if (btn.dataset.armed){ await api("cancelMyAppointment", { phone, id: a.id }); }
+            else { btn.dataset.armed = "1"; btn.textContent = "Tocar de novo para confirmar o cancelamento"; return; }
+          }
           if (btn.dataset.act === "reschedule"){
             const d = prompt("Nova data (AAAA-MM-DD):", a.date); if (!d) return;
             const t = prompt("Novo horário (HH:MM):", a.time); if (!t) return;

@@ -16,11 +16,22 @@ const SERVICE_LABEL = {
 
 const state = {
   staffToken: sessionStorage.getItem("upgrade_staff_token") || "",
-  staffDate: new Date().toISOString().slice(0, 10),
+  staffDate: localToday(),
 };
+/* Data de HOJE no horário local (Fortaleza, UTC-3). Nunca usar
+   new Date().toISOString() aqui: depois das 21h ele já é o dia
+   seguinte em UTC e a agenda abria vazia no dia errado. */
+function localToday(d){
+  const n = d || new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+}
+function addDaysStr(iso, n){
+  const [y, m, d] = iso.split("-").map(Number);
+  return localToday(new Date(y, m - 1, d + n));
+}
 const $ = id => document.getElementById(id);
 function money(v){ return "R$ " + Number(v || 0).toFixed(0); }
-function onlyDigits(v){ return (v || "").replace(/\D/g, ""); }
+function onlyDigits(v){ return String(v == null ? "" : v).replace(/\D/g, ""); }
 function fmtPhone(d){ d = onlyDigits(d); if (d.length === 11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`; return d; }
 function addMinutes(hhmm, min){
   const [h, m] = hhmm.split(":").map(Number);
@@ -71,9 +82,9 @@ $("btnCopyPix").addEventListener("click", () => {
 
 /* ---------- agenda do dia ---------- */
 function setStaffDate(d){ state.staffDate = d; $("staffDate").value = d; loadStaff(); }
-$("btnToday").addEventListener("click", () => setStaffDate(new Date().toISOString().slice(0, 10)));
-$("btnPrevDay").addEventListener("click", () => { const d = new Date(state.staffDate); d.setDate(d.getDate() - 1); setStaffDate(d.toISOString().slice(0, 10)); });
-$("btnNextDay").addEventListener("click", () => { const d = new Date(state.staffDate); d.setDate(d.getDate() + 1); setStaffDate(d.toISOString().slice(0, 10)); });
+$("btnToday").addEventListener("click", () => setStaffDate(localToday()));
+$("btnPrevDay").addEventListener("click", () => setStaffDate(addDaysStr(state.staffDate, -1)));
+$("btnNextDay").addEventListener("click", () => setStaffDate(addDaysStr(state.staffDate, 1)));
 $("staffDate").addEventListener("change", e => setStaffDate(e.target.value));
 $("btnBlock").addEventListener("click", async () => {
   const start = $("blockStart").value.trim(), end = $("blockEnd").value.trim(), reason = $("blockReason").value.trim();
@@ -86,23 +97,64 @@ async function loadStaff(){
   $("staffDate").value = state.staffDate;
   const d = new Date(state.staffDate + "T12:00:00");
   $("staffDateTitle").textContent = `${["domingo","segunda","terça","quarta","quinta","sexta","sábado"][d.getDay()]}, ${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;
-  try {
-    const [appts, blocks, members] = await Promise.all([
-      api("listAppointments", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
-      api("listBlocks", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
-      api("listMembers", { token: state.staffToken }),
-    ]);
-    renderTimeline(appts.appointments || [], blocks.blocks || []);
-    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${(appts.appointments || []).length}</b></div>
-      <div class="kv"><span>Recebido no dia</span><b>${money((appts.appointments || []).filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
+  clearApiError();
+  $("staffSummary").innerHTML = `<p class="muted">Carregando agenda…</p>`;
+  $("timeline").innerHTML = `<p class="muted">Carregando agenda…</p>`;
+  $("reminders").innerHTML = "";
+  const today = localToday();
+  // Cada chamada é independente: se uma falhar (o servidor do Google
+  // às vezes demora na primeira chamada), as outras ainda aparecem.
+  // Uma segunda tentativa acontece sozinha antes de mostrar erro.
+  const [apptsR, blocksR, membersR, upR] = await Promise.all([
+    apiWithRetry("listAppointments", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
+    apiWithRetry("listBlocks", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
+    apiWithRetry("listMembers", { token: state.staffToken }),
+    apiWithRetry("listAppointments", { token: state.staffToken, from: today, to: addDaysStr(today, 14) }),
+  ]);
+  if (apptsR.ok){
+    renderTimeline(apptsR.data.appointments || [], blocksR.ok ? (blocksR.data.blocks || []) : []);
+    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${(apptsR.data.appointments || []).length}</b></div>
+      <div class="kv"><span>Recebido no dia</span><b>${money((apptsR.data.appointments || []).filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
+  } else {
+    $("staffSummary").innerHTML = "";
+    showApiError("Não consegui carregar a agenda agora. Toque em Hoje para tentar de novo.");
+  }
+  if (membersR.ok){
     const ml = $("membersList");
-    ml.innerHTML = (members.members || []).map(m =>
+    ml.innerHTML = (membersR.data.members || []).map(m =>
       `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · vence ${m.expiresOn || "—"} · economizou ${money(m.savedThisYear || 0)} esse ano</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
-  } catch (e){ showApiError(e.message); }
+  }
+  renderUpcoming(upR.ok ? (upR.data.appointments || []) : null);
+}
+async function apiWithRetry(action, payload){
+  try { return { ok: true, data: await api(action, payload) }; }
+  catch (e){
+    await new Promise(s => setTimeout(s, 2000));
+    try { return { ok: true, data: await api(action, payload) }; }
+    catch (e2){ return { ok: false, error: e2.message }; }
+  }
+}
+/* Próximos agendamentos: todos os dias à frente, não só o dia
+   selecionado — é aqui que o barbeiro vê o que vai chegar. */
+function renderUpcoming(list){
+  const el = $("upcoming"); if (!el) return;
+  if (list === null){ el.innerHTML = `<p class="muted">Não consegui carregar os próximos agendamentos agora.</p>`; return; }
+  const next = list.filter(a => a.status === "agendado")
+    .sort((x, y) => (x.date + x.time) < (y.date + y.time) ? -1 : 1);
+  if (!next.length){ el.innerHTML = `<p class="muted">Nenhum agendamento nos próximos 14 dias.</p>`; return; }
+  el.innerHTML = next.map(a => {
+    const [y, m, d] = a.date.split("-").map(Number);
+    const label = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+    return `<div class="kv"><span><b>${label} · ${a.time}</b> — ${a.name}<br><span class="muted small">${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · ${money(a.total)} · ${fmtPhone(a.phone)}</span></span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" data-day="${a.date}">Ver dia</button></div>`;
+  }).join("");
+  el.querySelectorAll("button[data-day]").forEach(b => b.addEventListener("click", () => {
+    setStaffDate(b.dataset.day);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
 }
 function renderTimeline(appts, blocks){
   const tl = $("timeline"); tl.innerHTML = "";
-  const now = new Date(); const isToday = state.staffDate === now.toISOString().slice(0, 10);
+  const now = new Date(); const isToday = state.staffDate === localToday();
   for (let h = CONFIG.OPEN_HOUR; h < CONFIG.CLOSE_HOUR; h++){
     const t = `${String(h).padStart(2,"0")}:00`;
     const hour = document.createElement("div"); hour.className = "hour"; hour.textContent = t;
@@ -123,7 +175,10 @@ function renderTimeline(appts, blocks){
           if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
           if (btn.dataset.act === "paid"){ await api("setPayment", { token: state.staffToken, id: a.id, paid: !a.paid, method: "pix" }); }
           if (btn.dataset.act === "done"){ await api("setStatus", { token: state.staffToken, id: a.id, status: "concluido" }); }
-          if (btn.dataset.act === "cancel" && confirm("Cancelar esse agendamento?")){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }
+          if (btn.dataset.act === "cancel"){
+            if (btn.dataset.armed){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }
+            else { btn.dataset.armed = "1"; btn.textContent = "Tocar de novo para confirmar o cancelamento"; return; }
+          }
           loadStaff();
         } catch (e){ showApiError(e.message); }
       }));
