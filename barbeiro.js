@@ -102,29 +102,36 @@ async function loadStaff(){
   $("timeline").innerHTML = `<p class="muted">Carregando agenda…</p>`;
   $("reminders").innerHTML = "";
   const today = localToday();
-  // Cada chamada é independente: se uma falhar (o servidor do Google
-  // às vezes demora na primeira chamada), as outras ainda aparecem.
-  // Uma segunda tentativa acontece sozinha antes de mostrar erro.
-  const [apptsR, blocksR, membersR, upR] = await Promise.all([
-    apiWithRetry("listAppointments", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
-    apiWithRetry("listBlocks", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
+  // UMA só busca de agendamentos (28 dias ao redor do dia exibido) e a
+  // agenda do dia e a lista de próximos filtram ESSES mesmos dados.
+  // Antes eram duas buscas separadas e elas divergiam: a do dia não
+  // mostrava o que a de próximos mostrava.
+  const from = addDaysStr(state.staffDate < today ? state.staffDate : today, -1);
+  const to = addDaysStr(state.staffDate > today ? state.staffDate : today, 14);
+  const [apptsR, blocksR, membersR] = await Promise.all([
+    apiWithRetry("listAppointments", { token: state.staffToken, from: from, to: to }),
+    apiWithRetry("listBlocks", { token: state.staffToken, from: from, to: to }),
     apiWithRetry("listMembers", { token: state.staffToken }),
-    apiWithRetry("listAppointments", { token: state.staffToken, from: today, to: addDaysStr(today, 14) }),
   ]);
   if (apptsR.ok){
-    renderTimeline(apptsR.data.appointments || [], blocksR.ok ? (blocksR.data.blocks || []) : []);
-    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${(apptsR.data.appointments || []).length}</b></div>
-      <div class="kv"><span>Recebido no dia</span><b>${money((apptsR.data.appointments || []).filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
+    const all = apptsR.data.appointments || [];
+    const day = all.filter(a => a.date === state.staffDate && a.status !== "cancelado");
+    const dayBlocks = blocksR.ok ? (blocksR.data.blocks || []).filter(b => b.date === state.staffDate) : [];
+    renderTimeline(day, dayBlocks);
+    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${day.length}</b></div>
+      <div class="kv"><span>Recebido no dia</span><b>${money(day.filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
+    renderUpcoming(all);
   } else {
     $("staffSummary").innerHTML = "";
+    $("timeline").innerHTML = "";
     showApiError("Não consegui carregar a agenda agora. Toque em Hoje para tentar de novo.");
+    renderUpcoming(null);
   }
   if (membersR.ok){
     const ml = $("membersList");
     ml.innerHTML = (membersR.data.members || []).map(m =>
       `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · vence ${m.expiresOn || "—"} · economizou ${money(m.savedThisYear || 0)} esse ano</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
   }
-  renderUpcoming(upR.ok ? (upR.data.appointments || []) : null);
 }
 async function apiWithRetry(action, payload){
   try { return { ok: true, data: await api(action, payload) }; }
@@ -139,7 +146,8 @@ async function apiWithRetry(action, payload){
 function renderUpcoming(list){
   const el = $("upcoming"); if (!el) return;
   if (list === null){ el.innerHTML = `<p class="muted">Não consegui carregar os próximos agendamentos agora.</p>`; return; }
-  const next = list.filter(a => a.status === "agendado")
+  const today = localToday();
+  const next = list.filter(a => a.status === "agendado" && a.date >= today)
     .sort((x, y) => (x.date + x.time) < (y.date + y.time) ? -1 : 1);
   if (!next.length){ el.innerHTML = `<p class="muted">Nenhum agendamento nos próximos 14 dias.</p>`; return; }
   el.innerHTML = next.map(a => {
