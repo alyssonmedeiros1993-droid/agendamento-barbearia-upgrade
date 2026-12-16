@@ -1,222 +1,292 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Agendamento — Barbearia Upgrade · Assu, RN</title>
-<meta name="description" content="Agende seu horário na Barbearia Upgrade, Assu, RN. Corte R$50 · Barba R$50 · Combo R$100. Visagismo na prática.">
-<link rel="stylesheet" href="styles.css">
-</head>
-<body>
-
-<header class="topbar">
-  <div class="logo">upgrade<small>BARBEARIA · ASSU / RN</small></div>
-  <p>Visagismo · Corte · Barba · Combo</p>
-  <div class="banner">
-    <span class="tag">Agendamento online</span>
-    <h1>Agende seu horário <span>sem sair daqui</span></h1>
-    <p>Escolha o serviço, o dia e o horário, confirme na página e pronto — seu horário já cai direto na agenda do barbeiro. Sem WhatsApp, sem espera.</p>
-  </div>
-</header>
-
-<div class="wrap">
-
-  <!-- Aviso quando o backend ainda não foi configurado -->
-  <div id="noApi" class="alert warn hidden">
-    <b>Agendamento ainda não ligado.</b><br>
-    Esta página ainda não foi ligada ao servidor de agendamentos. Não faça uma reserva por aqui agora — o agendamento não seria salvo. Fale com a barbearia pelo WhatsApp (84) 99641-7118.
-  </div>
-  <div id="apiError" class="alert err hidden"></div>
-
-  <nav class="pillnav" id="mainNav">
-    <button data-view="book" class="active" type="button">Agendar</button>
-    <button data-view="mine" type="button">Meus agendamentos</button>
-    <button data-view="socio" type="button">Sócio Upgrade</button>
-    <button data-view="barber" type="button">Barbeiro</button>
-  </nav>
-
-  <!-- ============ CLIENTE: AGENDAR ============ -->
-  <section id="view-book">
-    <div class="card">
-      <h2>1 · Identifique-se</h2>
-      <p class="sub">Digite seu WhatsApp. Se você já é cliente ou sócio, o sistema encontra seu cadastro e aplica seu preço automaticamente.</p>
-      <label for="phone">Seu WhatsApp (só números)</label>
-      <input id="phone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" autocomplete="tel">
-      <div id="identifyBox" class="hidden" style="margin-top:10px">
-        <div id="identifyResult"></div>
-        <div id="newNameBox" class="hidden">
-          <label for="clientName">Seu nome completo</label>
-          <input id="clientName" type="text" placeholder="Ex.: João Silva" autocomplete="name">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Agende seu corte, barba ou combo na Barbearia Upgrade, em Assu/RN. Escolha o serviço, o dia e o horário e confirme direto na página." />
+    <link rel="icon" href="data:," />
+    <title>Agendamento — Barbearia Upgrade</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="upgrade-gold" gradientUnits="userSpaceOnUse" x1="10" y1="8" x2="112" y2="114">
+          <stop offset="0%" stop-color="#f6e3b4" />
+          <stop offset="38%" stop-color="#dcbc7d" />
+          <stop offset="68%" stop-color="#c9a35c" />
+          <stop offset="100%" stop-color="#96702f" />
+        </linearGradient>
+        <symbol id="upgrade-mark" viewBox="0 0 120 120">
+          <path d="M20 27 A52 52 0 1 1 20 93" fill="none" stroke="url(#upgrade-gold)" stroke-width="7.5" />
+          <path d="M37.5 43 C32 62 35 80 48 86 C58 89 66 83 66 71 L66 52 C66 40 75 34 83 38 C92 42 93 55 86 61 C79 67 69 64 66.5 57" fill="none" stroke="url(#upgrade-gold)" stroke-width="9.5" stroke-linejoin="round" />
+          <path d="M66 69 L66 100" stroke="url(#upgrade-gold)" stroke-width="9.5" />
+          <path d="M38 30 L47.5 44.5 L38 41 L28.5 44.5 Z" fill="url(#upgrade-gold)" />
+        </symbol>
+      </defs>
+    </svg>
+    <header class="wrap site-head">
+      <div class="brand-lockup" aria-label="Barbearia Upgrade">
+        <svg class="brand-mark" aria-hidden="true"><use href="#upgrade-mark" /></svg>
+        <div class="brand-text">
+          <p class="brand-word">upgrade</p>
+          <div class="brand-sub">
+            <span class="brand-rule" aria-hidden="true"></span>
+            <p class="brand-eyebrow">Barbearia · Assu/RN</p>
+          </div>
         </div>
       </div>
-      <div class="btn-row" style="margin-top:12px">
-        <button class="btn btn-green" id="btnIdentify" type="button">Identificar</button>
+      <figure class="hero-banner gold-frame">
+        <img src="assets/barbearia-upgrade.jpg" alt="Interior da Barbearia Upgrade" />
+        <figcaption>
+          <h1>AGENDE SEU HORÁRIO</h1>
+          <p>Visagismo em Assu/RN · Av. Senador João Câmara, 751, Centro · 9h às 21h</p>
+        </figcaption>
+      </figure>
+      <nav class="pill-nav" aria-label="Ir para">
+        <a class="pill-active" href="#agendar">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>
+          Agendar
+        </a>
+        <a href="#socio">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6z"/></svg>
+          Sócio Upgrade
+        </a>
+      </nav>
+      <ul class="hero-meta">
+        <li>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.26 6.6.57-5 4.36 1.5 6.45L12 16.9 5.99 19.64l1.5-6.45-5-4.36 6.6-.57z"/></svg>
+          <span><strong>4,9</strong> no Google · 139 avaliações</span>
+        </li>
+        <li>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Todos os dias, das <strong>9h às 21h</strong></span>
+        </li>
+      </ul>
+      <p class="tagline">Corte e barba pensados para o seu rosto, com horário marcado e sem espera.</p>
+    </header>
+
+    <main class="wrap">
+      <div id="noApi" class="alert warn hidden">
+        <b>Agendamento ainda não ligado.</b><br />
+        Esta página ainda não foi ligada ao servidor de agendamentos. Não faça uma reserva por aqui agora — o agendamento não seria salvo. Fale com a barbearia pelo WhatsApp (84) 99641-7118.
       </div>
-    </div>
+      <div id="apiError" class="alert err hidden"></div>
 
-    <div class="card hidden" id="bookingCard">
-      <h2>2 · Escolha o serviço</h2>
-      <p class="sub" id="whoLine"></p>
-      <div id="services"></div>
-      <div id="comboNote" class="combo-note hidden"></div>
-
-      <h3>3 · Escolha o dia</h3>
-      <div class="days" id="days"></div>
-
-      <h3>4 · Escolha o horário</h3>
-      <p class="sub">Funcionamento: 9h às 21h, todos os dias. Último horário de corte/barba: 20h30. Último combo: 20h.</p>
-      <div class="slots" id="slots"></div>
-
-      <h3>Lembrete no WhatsApp</h3>
-      <p class="sub">O barbeiro recebe o lembrete pronto para enviar. Padrão: 30 min antes.</p>
-      <div class="reminder" id="reminderRow">
-        <button type="button" data-min="">Sem lembrete</button>
-        <button type="button" data-min="15">15 min antes</button>
-        <button type="button" data-min="30" class="active">30 min antes</button>
-        <button type="button" data-min="60">1 h antes</button>
-      </div>
-
-      <div class="summary" id="summary"></div>
-      <button class="btn btn-gold" id="btnConfirm" type="button">Confirmar agendamento</button>
-      <p class="muted center small" style="margin:10px 0 0">Ao confirmar, o horário já fica reservado na agenda da barbearia. Não é preciso confirmar pelo WhatsApp.</p>
-    </div>
-  </section>
-
-  <!-- ============ MEUS AGENDAMENTOS ============ -->
-  <section id="view-mine" class="hidden">
-    <div class="card">
-      <h2>Meus agendamentos</h2>
-      <p class="sub">Digite o mesmo WhatsApp usado na reserva para ver, confirmar, remarcar ou cancelar.</p>
-      <label for="minePhone">Seu WhatsApp (só números)</label>
-      <input id="minePhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999">
-      <div class="btn-row" style="margin-top:12px">
-        <button class="btn btn-green" id="btnMine" type="button">Ver meus agendamentos</button>
-      </div>
-      <div id="mineList" style="margin-top:14px"></div>
-    </div>
-  </section>
-
-  <!-- ============ SÓCIO UPGRADE ============ -->
-  <section id="view-socio" class="hidden">
-    <div class="card socio-cta">
-      <h3>Sócio Upgrade — R$ 199 por ano</h3>
-      <p>Preço cheio continua aparecendo. O desconto é real, no seu bolso a cada visita — não acumula dentro do aplicativo. Na entrada do aplicativo você vê quanto já economizou esse ano.</p>
-      <table class="prices" style="color:#fff">
-        <tr><th>Serviço</th><th>Avulso</th><th>Sócio seg–ter</th><th>Sócio qua–dom</th></tr>
-        <tr><td>Corte</td><td>R$ 50</td><td>R$ 30</td><td>R$ 40</td></tr>
-        <tr><td>Barba</td><td>R$ 50</td><td>R$ 30</td><td>R$ 40</td></tr>
-        <tr><td>Combo corte + barba</td><td>R$ 100</td><td>R$ 50</td><td>R$ 70</td></tr>
-        <tr><td>Sobrancelha</td><td>R$ 20</td><td>R$ 10</td><td>R$ 10</td></tr>
-        <tr><td>Progressiva</td><td>R$ 80</td><td>R$ 80</td><td>R$ 80</td></tr>
-      </table>
-      <p style="margin-top:10px">Com 4 combos de segunda ou terça, a anuidade já se paga. Renovação antecipada, no último mês antes de vencer: 20% off — <b>R$ 159</b> em vez de R$ 199, e o ano novo soma ao vencimento atual, sem perder dias.</p>
-    </div>
-    <div class="card">
-      <h2>Quero ser Sócio Upgrade</h2>
-      <p class="sub">Informe seu WhatsApp e seu CPF. O CPF aparece só para o barbeiro, para confirmar quem é o sócio — nunca aparece para o cliente.</p>
-      <label for="socioPhone">Seu WhatsApp (só números)</label>
-      <input id="socioPhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999">
-      <label for="socioName">Seu nome completo</label>
-      <input id="socioName" type="text" placeholder="Ex.: João Silva">
-      <label for="socioCpf">Seu CPF</label>
-      <input id="socioCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14">
-      <div class="btn-row" style="margin-top:12px">
-        <button class="btn btn-gold" id="btnSocio" type="button">Quero ser sócio — R$ 199/ano</button>
-      </div>
-      <div id="socioResult" style="margin-top:14px"></div>
-    </div>
-  </section>
-
-  <!-- ============ BARBEIRO ============ -->
-  <section id="view-barber" class="hidden">
-    <div class="card" id="pinCard">
-      <h2>Área do barbeiro</h2>
-      <p class="sub">Digite o PIN para ver a agenda, os sócios e os recebimentos. O PIN inicial é 1234 — troque-o no primeiro acesso, em Ajustes.</p>
-      <label for="pin">PIN (4 a 8 dígitos)</label>
-      <input id="pin" type="password" inputmode="numeric" placeholder="••••" maxlength="8">
-      <div class="btn-row" style="margin-top:12px">
-        <button class="btn btn-green" id="btnPin" type="button">Entrar</button>
-      </div>
-      <p id="pinMsg" class="muted small"></p>
-    </div>
-
-    <div id="staffArea" class="hidden">
-      <div class="card">
-        <div class="btn-row">
-          <button class="btn btn-green" id="btnToday" type="button">Hoje</button>
-          <button class="btn btn-ghost" id="btnPrevDay" type="button">◀ Dia anterior</button>
-          <button class="btn btn-ghost" id="btnNextDay" type="button">Próximo dia ▶</button>
+      <section id="agendar" aria-labelledby="agendar-title">
+        <div class="section-head">
+          <h2 id="agendar-title">Agende em menos de um minuto</h2>
+          <p>Escolha o serviço, o dia e o horário. Ao confirmar, seu horário já fica reservado na agenda da barbearia — sem WhatsApp, sem espera.</p>
         </div>
-        <h2 id="staffDateTitle" style="margin-top:14px"></h2>
-        <input id="staffDate" type="date">
-        <div id="staffSummary" style="margin-top:10px"></div>
-        <h3>Agenda do dia — 9h às 21h</h3>
-        <div class="timeline" id="timeline"></div>
-        <h3>Bloquear horário</h3>
-        <p class="sub">Ex.: almoço, folga, compromisso. Bloquear exige um motivo. Não é possível bloquear por cima de um agendamento.</p>
-        <div class="btn-row">
-          <input id="blockStart" type="text" placeholder="Início (ex.: 12:00)">
-          <input id="blockEnd" type="text" placeholder="Fim (ex.: 13:00)">
-        </div>
-        <input id="blockReason" type="text" placeholder="Motivo do bloqueio" style="margin-top:8px">
-        <div class="btn-row" style="margin-top:10px">
-          <button class="btn btn-ghost" id="btnBlock" type="button">Bloquear horário</button>
-        </div>
-        <h3>Lembretes de WhatsApp de hoje</h3>
-        <div id="reminders"></div>
-      </div>
 
-      <div class="card">
-        <h2>Sócios Upgrade</h2>
-        <div id="membersList"></div>
-      </div>
+        <div class="booking-grid">
+          <form id="booking-form" novalidate>
+            <fieldset>
+              <legend><span class="step-num">1</span> Escolha o serviço</legend>
+              <div class="services" id="services"></div>
+              <p class="field-error" id="err-service">Escolha um serviço para continuar.</p>
+              <div class="socio-invite" id="service-invite">
+                <span id="service-invite-text">Sócio Upgrade economiza <strong>até R$ 50 por visita</strong> — a anuidade de R$ 199 se paga em 4 combos de segunda a terça.</span>
+                <a href="#socio">Quero ser sócio</a>
+              </div>
+            </fieldset>
 
-      <div class="card">
-        <h2>Ajustes</h2>
-        <p class="sub">Chave Pix para receber a anuidade do Sócio Upgrade. Mostrada só aqui, para o barbeiro.</p>
-        <div class="pixbox">Chave Pix (CNPJ): <code>62.000.184/0001-47</code><br>
-        <button class="btn btn-ghost" id="btnCopyPix" type="button" style="margin-top:10px">Copiar chave Pix</button></div>
-        <h3>Trocar o PIN</h3>
-        <label for="newPin">Novo PIN (4 a 8 dígitos)</label>
-        <input id="newPin" type="password" inputmode="numeric" maxlength="8" placeholder="Novo PIN">
-        <div class="btn-row" style="margin-top:10px">
-          <button class="btn btn-green" id="btnChangePin" type="button">Trocar PIN</button>
-          <button class="btn btn-ghost" id="btnLogout" type="button">Sair</button>
+            <fieldset>
+              <legend><span class="step-num">2</span> Escolha o dia</legend>
+              <div class="days" id="days"></div>
+              <p class="field-error" id="err-day">Escolha o dia do agendamento.</p>
+            </fieldset>
+
+            <fieldset>
+              <legend><span class="step-num">3</span> Escolha o horário</legend>
+              <p class="field-hint">Horários de 30 em 30 minutos, das 9h às 20h30. O horário fica reservado na hora, direto na agenda da barbearia.</p>
+              <div class="times" id="times"></div>
+              <p class="field-error" id="err-time">Escolha um horário para continuar.</p>
+            </fieldset>
+
+            <fieldset>
+              <legend><span class="step-num">4</span> Seus dados</legend>
+              <div class="text-fields">
+                <div>
+                  <label for="name">Seu nome</label>
+                  <input id="name" name="name" type="text" autocomplete="name" placeholder="Ex.: Carlos Silva" />
+                </div>
+                <div>
+                  <label for="phone">Seu WhatsApp</label>
+                  <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="(84) 99999-9999" />
+                </div>
+              </div>
+              <p class="field-error" id="err-name">Digite seu nome para a gente saber quem vem.</p>
+              <button class="btn btn-gold btn-whats" id="btnIdentify" type="button">Identificar</button>
+              <p class="field-error" id="err-phone">Identifique-se com seu WhatsApp primeiro.</p>
+              <div id="identifyBox" class="hidden">
+                <div id="identifyResult"></div>
+              </div>
+            </fieldset>
+          </form>
+
+          <aside class="summary" aria-label="Resumo do agendamento">
+            <h3>Seu agendamento</h3>
+            <dl>
+              <div class="row"><dt>Serviço</dt><dd id="sum-service">—</dd></div>
+              <div class="row"><dt>Dia</dt><dd id="sum-day">—</dd></div>
+              <div class="row"><dt>Horário</dt><dd id="sum-time">—</dd></div>
+              <div class="row total"><dt>Valor</dt><dd id="sum-total">R$ 0</dd></div>
+            </dl>
+            <p class="saving" id="sum-saving"></p>
+            <div class="socio-callout" id="sum-socio-callout">
+              <p id="sum-socio-text"></p>
+              <a href="#socio">Quero ser sócio <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="reminder-label">Lembrete no WhatsApp</div>
+            <div class="reminder" id="reminderRow">
+              <button type="button" data-min="">Sem lembrete</button>
+              <button type="button" data-min="15">15 min antes</button>
+              <button type="button" data-min="30" class="active">30 min antes</button>
+              <button type="button" data-min="60">1 h antes</button>
+            </div>
+            <button class="btn btn-gold btn-whats" id="confirm-btn" type="button">Confirmar agendamento</button>
+            <p class="note">Você paga na barbearia. O horário fica reservado na hora, direto na agenda da barbearia. Não é preciso confirmar pelo WhatsApp.</p>
+            <p class="link-quiet">Já agendou? <a href="#" id="linkMine">Ver meus agendamentos</a></p>
+          </aside>
         </div>
-        <p id="settingsMsg" class="muted small"></p>
+      </section>
+
+      <section id="mine" class="hidden" aria-labelledby="mine-title">
+        <div class="card">
+          <h2 id="mine-title">Meus agendamentos</h2>
+          <p class="sub">Digite o mesmo WhatsApp usado na reserva para ver, confirmar, remarcar ou cancelar.</p>
+          <label for="minePhone">Seu WhatsApp (só números)</label>
+          <input id="minePhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" />
+          <button class="btn btn-gold btn-whats" id="btnMine" type="button">Ver meus agendamentos</button>
+          <div id="mineList"></div>
+        </div>
+      </section>
+
+      <section id="success" class="hidden" aria-labelledby="success-title">
+        <div class="success">
+          <div class="check">✓</div>
+          <h2 id="success-title">Horário reservado</h2>
+          <p id="successText"></p>
+          <p>Ele já caiu direto na agenda da barbearia. Não é preciso confirmar pelo WhatsApp.</p>
+          <button class="btn btn-gold btn-whats" id="btnSuccessMine" type="button">Gerenciar meu horário</button>
+          <button class="btn btn-ghost btn-whats" id="btnSuccessNew" type="button">Novo agendamento</button>
+        </div>
+      </section>
+
+      <section id="socio" aria-labelledby="socio-title">
+        <div class="socio">
+          <div class="socio-main">
+            <div class="socio-head">
+              <span class="crown-badge" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6z"/></svg>
+              </span>
+              <div>
+                <h2 id="socio-title">Sócio Upgrade</h2>
+                <p>Pague uma anuidade e tenha preço de sócio o ano inteiro, em todos os serviços. Quanto mais você vem, mais você economiza.</p>
+              </div>
+            </div>
+            <p class="annual">Anuidade de <strong>R$ 199</strong> paga no Pix: você fica sócio por <strong style="font-size:1rem;color:var(--ink)">um ano</strong>, com preço de sócio em toda visita. O desconto é real, no seu bolso, em cada visita.</p>
+            <div class="price-wrap">
+            <table class="price-table">
+              <colgroup><col style="width:32%" /><col style="width:34%" /><col style="width:34%" /></colgroup>
+              <caption>Preço do Sócio Upgrade por dia da semana — o valor riscado em cima é o preço cheio do avulso</caption>
+              <thead>
+                <tr><th scope="col">Serviço</th><th scope="col">Sócio seg–ter</th><th scope="col">Sócio qua–dom</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Corte</th><td><span class="full">R$ 50</span><span class="member">R$ 30</span><span class="save-note">economiza R$ 20</span></td><td><span class="full">R$ 50</span><span class="member">R$ 40</span><span class="save-note">economiza R$ 10</span></td></tr>
+                <tr><th scope="row">Barba</th><td><span class="full">R$ 50</span><span class="member">R$ 30</span><span class="save-note">economiza R$ 20</span></td><td><span class="full">R$ 50</span><span class="member">R$ 40</span><span class="save-note">economiza R$ 10</span></td></tr>
+                <tr><th scope="row">Combo corte + barba</th><td><span class="full">R$ 100</span><span class="member">R$ 50</span><span class="save-note">economiza R$ 50</span></td><td><span class="full">R$ 100</span><span class="member">R$ 70</span><span class="save-note">economiza R$ 30</span></td></tr>
+              </tbody>
+            </table>
+            </div>
+            <p class="payback">A anuidade se paga rápido: no <strong>combo de segunda a terça você economiza R$ 50 por visita</strong> — em <strong>4 visitas já cobriu os R$ 199</strong> da anuidade, e o resto do ano é só economia.</p>
+            <div class="socio-cta">
+              <a class="btn btn-gold" href="#socio-pix">Quero ser sócio · R$ 199/ano</a>
+            </div>
+            <ol class="socio-steps">
+              <li><span class="n">1</span> Copie a chave Pix abaixo e pague a anuidade de R$ 199 no app do seu banco.</li>
+              <li><span class="n">2</span> Envie o comprovante no WhatsApp da barbearia.</li>
+              <li><span class="n">3</span> Pronto: seu desconto de sócio vale por um ano.</li>
+            </ol>
+          </div>
+          <div class="socio-pay" id="socio-pix">
+            <h3>Anuidade pelo Pix</h3>
+            <p class="pix-value">Valor: <strong>R$ 199,00</strong></p>
+            <p class="pix-how">Copie a chave Pix abaixo e cole no app do seu banco para pagar a anuidade.</p>
+            <div class="pix-key">
+              <span>Chave Pix (CNPJ)</span>
+              62.000.184/0001-47
+            </div>
+            <button class="btn btn-gold btn-copy" id="copy-pix" type="button">Copiar chave Pix</button>
+            <a class="btn btn-ghost" id="send-receipt" href="#" target="_blank" rel="noopener">Enviar comprovante no WhatsApp</a>
+            <p class="fine">Confira o valor de R$ 199,00 e o nome da barbearia antes de confirmar o Pix.</p>
+          </div>
+        </div>
+
+        <div class="card" id="socio-signup">
+          <h2>Quero ser sócio</h2>
+          <p class="sub">Informe seu WhatsApp, seu nome e seu CPF para registrar seu pedido. O CPF aparece só para a barbearia, para confirmar quem é o sócio.</p>
+          <label for="socioPhone">Seu WhatsApp (só números)</label>
+          <input id="socioPhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" />
+          <label for="socioName">Seu nome completo</label>
+          <input id="socioName" type="text" placeholder="Ex.: Carlos Silva" />
+          <label for="socioCpf">Seu CPF</label>
+          <input id="socioCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" />
+          <button class="btn btn-gold btn-whats" id="btnSocio" type="button">Quero ser sócio · R$ 199/ano</button>
+          <div id="socioResult"></div>
+        </div>
+      </section>
+
+      <div class="info">
+        <div class="info-card">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+          <h3>Onde fica</h3>
+          <p>Av. Senador João Câmara, 751<br />Centro — Assu/RN</p>
+        </div>
+        <div class="info-card">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <h3>Horário de funcionamento</h3>
+          <p>Todos os dias, das 9h às 21h.<br />Último horário de agendamento: 20h30.</p>
+        </div>
+        <div class="info-card">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.4A8.5 8.5 0 1 1 21 11.5z"/></svg>
+          <h3>Fale com a gente</h3>
+          <p>WhatsApp <a href="#" id="whats-link" target="_blank" rel="noopener">(84) 99641-7118</a><br />Instagram @barbearia_upgrade</p>
+        </div>
       </div>
+    </main>
+
+    <footer class="wrap">
+      <div class="brand-lockup foot-lockup" aria-label="Barbearia Upgrade">
+        <svg class="brand-mark" aria-hidden="true"><use href="#upgrade-mark" /></svg>
+        <div class="brand-text">
+          <p class="brand-word">upgrade</p>
+          <div class="brand-sub">
+            <span class="brand-rule" aria-hidden="true"></span>
+            <p class="brand-eyebrow">Barbearia · Assu/RN</p>
+          </div>
+        </div>
+      </div>
+      <p>Barbearia Upgrade · Visagismo em Assu/RN</p>
+      <p>Av. Senador João Câmara, 751 — Centro</p>
+    </footer>
+
+    <div class="mobile-bar">
+      <div class="mb-invite" id="mb-invite">
+        <span id="mb-invite-text">Sócio economiza <strong>até R$ 50 por visita</strong>.</span>
+        <a href="#socio">Quero ser sócio</a>
+      </div>
+      <button class="btn btn-gold btn-whats" id="confirm-btn-mobile" type="button">
+        Confirmar agendamento · <span class="mb-total" id="mb-total">R$ 0</span>
+      </button>
     </div>
-  </section>
 
-  <!-- ============ SUCESSO ============ -->
-  <section id="view-success" class="hidden">
-    <div class="success">
-      <div class="check">✓</div>
-      <h2>Horário reservado</h2>
-      <p id="successText"></p>
-      <p>Ele já caiu direto na agenda do barbeiro. Não é preciso confirmar pelo WhatsApp.</p>
-      <div class="btn-row" style="margin-top:16px">
-        <button class="btn btn-gold" id="btnSuccessMine" type="button">Gerenciar meu horário</button>
-        <button class="btn btn-green" id="btnSuccessNew" type="button">Novo agendamento</button>
-      </div>
-    </div>
-  </section>
-
-</div>
-
-<div class="bottombar" id="bottombar">
-  <div class="inner">
-    <p class="invite">Sócio Upgrade: <b>4 combos de seg–ter pagam a anuidade de R$ 199</b> — <a href="#" id="bottomSocio">Quero ser sócio</a></p>
-    <button class="btn btn-gold" id="bottomConfirm" type="button">Confirmar agendamento</button>
-  </div>
-</div>
-
-<footer>
-  Barbearia Upgrade — Av. Senador João Câmara, 751, Centro, Assu/RN<br>
-  WhatsApp (84) 99641-7118 · Instagram @barbearia_upgrade<br>
-  Funcionamento: todos os dias, 9h às 21h
-</footer>
-
-<script src="app.js"></script>
-</body>
+    <script src="app.js"></script>
+  </body>
 </html>

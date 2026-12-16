@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Gerenciamento da agenda da Barbearia Upgrade. Acesso restrito ao barbeiro." />
+    <link rel="icon" href="data:," />
+    <title>Agenda do barbeiro — Barbearia Upgrade</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="upgrade-gold" gradientUnits="userSpaceOnUse" x1="10" y1="8" x2="112" y2="114">
+          <stop offset="0%" stop-color="#f6e3b4" />
+          <stop offset="38%" stop-color="#dcbc7d" />
+          <stop offset="68%" stop-color="#c9a35c" />
+          <stop offset="100%" stop-color="#96702f" />
+        </linearGradient>
+        <symbol id="upgrade-mark" viewBox="0 0 120 120">
+          <path d="M20 27 A52 52 0 1 1 20 93" fill="none" stroke="url(#upgrade-gold)" stroke-width="7.5" />
+          <path d="M37.5 43 C32 62 35 80 48 86 C58 89 66 83 66 71 L66 52 C66 40 75 34 83 38 C92 42 93 55 86 61 C79 67 69 64 66.5 57" fill="none" stroke="url(#upgrade-gold)" stroke-width="9.5" stroke-linejoin="round" />
+          <path d="M66 69 L66 100" stroke="url(#upgrade-gold)" stroke-width="9.5" />
+          <path d="M38 30 L47.5 44.5 L38 41 L28.5 44.5 Z" fill="url(#upgrade-gold)" />
+        </symbol>
+      </defs>
+    </svg>
+    <header class="wrap site-head">
+      <div class="brand-lockup" aria-label="Barbearia Upgrade">
+        <svg class="brand-mark" aria-hidden="true"><use href="#upgrade-mark" /></svg>
+        <div class="brand-text">
+          <p class="brand-word">upgrade</p>
+          <div class="brand-sub">
+            <span class="brand-rule" aria-hidden="true"></span>
+            <p class="brand-eyebrow">Barbearia · Assu/RN</p>
+          </div>
+        </div>
+      </div>
+      <figure class="hero-banner gold-frame">
+        <img src="assets/barbearia-upgrade.jpg" alt="Interior da Barbearia Upgrade" />
+        <figcaption>
+          <h1>Agenda do barbeiro</h1>
+          <p>Gerenciamento da agenda · só do barbeiro · 9h às 21h</p>
+        </figcaption>
+      </figure>
+      <p class="tagline">Esta página é só do barbeiro. Não compartilhe este link com clientes.</p>
+    </header>
+
+    <main class="wrap">
+  <div id="apiError" class="alert err hidden"></div>
+
+  <div class="card" id="pinCard">
+    <h2>Área do barbeiro</h2>
+    <p class="sub">Digite o PIN para ver a agenda, os sócios e os recebimentos. O PIN inicial é 1234 — troque-o no primeiro acesso, em Ajustes.</p>
+    <label for="pin">PIN (4 a 8 dígitos)</label>
+    <input id="pin" type="password" inputmode="numeric" placeholder="••••" maxlength="8">
+    <div class="btn-row" style="margin-top:12px">
+      <button class="btn btn-green" id="btnPin" type="button">Entrar</button>
+    </div>
+    <p id="pinMsg" class="muted small"></p>
+  </div>
+
+  <div id="staffArea" class="hidden">
+    <div class="card">
+      <div class="btn-row">
+        <button class="btn btn-green" id="btnToday" type="button">Hoje</button>
+        <button class="btn btn-ghost" id="btnPrevDay" type="button">◀ Dia anterior</button>
+        <button class="btn btn-ghost" id="btnNextDay" type="button">Próximo dia ▶</button>
+      </div>
+      <h2 id="staffDateTitle" style="margin-top:14px"></h2>
+      <input id="staffDate" type="date">
+      <div id="staffSummary" style="margin-top:10px"></div>
+      <h3>Agenda do dia — 9h às 21h</h3>
+      <div class="timeline" id="timeline"></div>
+      <h3>Bloquear horário</h3>
+      <p class="sub">Ex.: almoço, folga, compromisso. Bloquear exige um motivo. Não é possível bloquear por cima de um agendamento.</p>
+      <div class="btn-row">
+        <input id="blockStart" type="text" placeholder="Início (ex.: 12:00)">
+        <input id="blockEnd" type="text" placeholder="Fim (ex.: 13:00)">
+      </div>
+      <input id="blockReason" type="text" placeholder="Motivo do bloqueio" style="margin-top:8px">
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-ghost" id="btnBlock" type="button">Bloquear horário</button>
+      </div>
+      <h3>Lembretes de WhatsApp de hoje</h3>
+      <div id="reminders"></div>
+    </div>
+
+    <div class="card">
+      <h2>Sócios Upgrade</h2>
+      <div id="membersList"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ajustes</h2>
+      <p class="sub">Chave Pix para receber a anuidade do Sócio Upgrade. Mostrada só aqui, para o barbeiro.</p>
+      <div class="pixbox">Chave Pix (CNPJ): <code>62.000.184/0001-47</code><br>
+      <button class="btn btn-ghost" id="btnCopyPix" type="button" style="margin-top:10px">Copiar chave Pix</button></div>
+      <h3>Trocar o PIN</h3>
+      <label for="newPin">Novo PIN (4 a 8 dígitos)</label>
+      <input id="newPin" type="password" inputmode="numeric" maxlength="8" placeholder="Novo PIN">
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-green" id="btnChangePin" type="button">Trocar PIN</button>
+        <button class="btn btn-ghost" id="btnLogout" type="button">Sair</button>
+      </div>
+      <p id="settingsMsg" class="muted small"></p>
+    </div>
+    </main>
+
+    <footer class="wrap">
+      <div class="brand-lockup foot-lockup" aria-label="Barbearia Upgrade">
+        <svg class="brand-mark" aria-hidden="true"><use href="#upgrade-mark" /></svg>
+        <div class="brand-text">
+          <p class="brand-word">upgrade</p>
+          <div class="brand-sub">
+            <span class="brand-rule" aria-hidden="true"></span>
+            <p class="brand-eyebrow">Barbearia · Assu/RN</p>
+          </div>
+        </div>
+      </div>
+      <p>Barbearia Upgrade · Visagismo em Assu/RN</p>
+      <p>Av. Senador João Câmara, 751 — Centro</p>
+    </footer>
+
+    <script src="barbeiro.js"></script>
+  </body>
+</html>

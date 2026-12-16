@@ -1,11 +1,14 @@
 /* ============================================================================
    Barbearia Upgrade — Agendamento externo (GitHub Pages + Google Apps Script)
+   PÁGINA DO CLIENTE. Visual e textos idênticos ao cartão
+   "Agendamento Barbearia Upgrade". A área de gerenciamento fica em
+   barbeiro.html (link separado).
    ----------------------------------------------------------------------------
    PASSO ÚNICO DE CONFIGURAÇÃO: cole a URL do Web App do Apps Script em
    CONFIG.API_URL (ver SETUP.md). Sem ela, a página NÃO finge agendar:
    mostra o aviso "Agendamento ainda não ligado" e bloqueia a confirmação.
-   Nenhum agendamento é salvo em localStorage — tudo vai para a planilha
-   (Google Sheet) pelo backend. O PIN do barbeiro é conferido no servidor.
+   Nenhum agendamento é salvo no telefone do cliente — tudo vai para a planilha
+   (Google Sheet) pelo backend.
    ========================================================================== */
 const CONFIG = {
   // EX.: "https://script.google.com/macros/s/AKfyc.../exec"
@@ -28,6 +31,21 @@ const SERVICE_LABEL = {
   corte: "Corte", barba: "Barba", combo: "Combo corte + barba",
   sobrancelha: "Sobrancelha", progressiva: "Progressiva",
 };
+const SERVICE_DESC = {
+  corte: "Corte com visagismo, pensado para o formato do seu rosto.",
+  barba: "Barba desenhada e alinhada, com acabamento na navalha.",
+  combo: "O cuidado completo: cabelo e barba na mesma visita.",
+  sobrancelha: "Sobrancelha desenhada e alinhada, no formato do seu rosto.",
+  progressiva: "Progressiva para alinhar e dar brilho ao cabelo.",
+};
+/* Linha de sócio de cada cartão de serviço (texto do cartão). */
+const SOCIO_LINE = {
+  corte: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
+  barba: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
+  combo: "Sócio: R$ 50 seg–ter · R$ 70 qua–dom — economiza até R$ 50 por visita",
+  sobrancelha: "Sócio: R$ 10 seg–ter · R$ 10 qua–dom — economiza até R$ 10 por visita",
+  progressiva: "R$ 80 fixo — sem desconto de sócio",
+};
 const FEE = 199, EARLY_RENEWAL = 159; // R$ 199/ano; renovação antecipada 20% off
 
 function isSegTer(dateStr){ const d = new Date(dateStr + "T12:00:00"); const w = d.getDay(); return w === 1 || w === 2; }
@@ -44,11 +62,9 @@ function normalizeServices(selected){
 function priceComanda(services, isMember, dateStr){
   const table = priceTable(isMember, dateStr);
   const norm = normalizeServices(services);
-  let total = 0, full = 0, minutes = 0;
-  for (const s of norm){
-    total += table[s]; full += PRICES.avulso[s]; minutes += DURATIONS[s];
-  }
-  return { services: norm, total, full, saving: full - total, minutes };
+  let tot = 0, ful = 0, min = 0;
+  norm.forEach(function(s){ tot += table[s]; ful += PRICES.avulso[s]; min += DURATIONS[s]; });
+  return { services: norm, total: tot, full: ful, saving: ful - tot, minutes: min };
 }
 function money(v){ return "R$ " + v.toFixed(0); }
 function onlyDigits(v){ return (v || "").replace(/\D/g, ""); }
@@ -62,16 +78,18 @@ function overlaps(aStart, aMin, bStart, bMin){
   const toMin = s => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
   return toMin(aStart) < toMin(bStart) + bMin && toMin(bStart) < toMin(aStart) + aMin;
 }
+function timeLabel(hhmm){ const [h, m] = hhmm.split(":").map(Number); return h + "h" + (m === 0 ? "" : String(m).padStart(2, "0")); }
 /* Exporta as regras para testes (node) sem tocar na página. */
 if (typeof module !== "undefined") module.exports = { priceComanda, normalizeServices, overlaps, isSegTer, PRICES };
 
 /* ---------- estado ---------- */
 const state = {
-  phone: "", name: "", isMember: false, memberSince: null,
+  phone: "", name: "", identified: false, isMember: false, memberSince: null,
   services: new Set(), date: "", time: "", reminderMin: 30,
-  availability: [], staffToken: sessionStorage.getItem("upgrade_staff_token") || "",
-  staffDate: new Date().toISOString().slice(0, 10),
+  availability: [],
 };
+const DOW_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const $ = id => document.getElementById(id);
 const apiConfigured = () => !!CONFIG.API_URL;
 
@@ -91,93 +109,66 @@ function showApiError(msg){
   const el = $("apiError"); el.textContent = "Erro: " + msg + " Tente de novo. Se continuar, fale com a barbearia no WhatsApp (84) 99641-7118."; el.classList.remove("hidden");
 }
 function clearApiError(){ $("apiError").classList.add("hidden"); }
+function showError(id){ $(id).classList.add("show"); }
+function hideError(id){ $(id).classList.remove("show"); }
 
-/* ---------- navegação ---------- */
-function showView(name){
-  clearApiError();
-  for (const v of ["book", "mine", "socio", "barber", "success"]) $(`view-${v}`).classList.toggle("hidden", v !== name);
-  document.querySelectorAll("#mainNav button").forEach(b => b.classList.toggle("active", b.dataset.view === name));
-  $("bottombar").style.display = (name === "book") ? "" : "none";
-  window.scrollTo({ top: 0 });
-}
-document.querySelectorAll("#mainNav button").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
-$("bottomSocio").addEventListener("click", e => { e.preventDefault(); showView("socio"); });
-
-/* ---------- identificação do cliente ---------- */
-$("btnIdentify").addEventListener("click", async () => {
-  clearApiError();
-  const phone = onlyDigits($("phone").value);
-  if (phone.length < 10 || phone.length > 11){ alert("Digite seu WhatsApp com DDD, só números. Ex.: 84999647118"); return; }
-  state.phone = phone;
-  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
-  $("btnIdentify").disabled = true; $("btnIdentify").textContent = "Identificando…";
-  try {
-    const r = await api("identifyClient", { phone });
-    $("identifyBox").classList.remove("hidden");
-    if (r.clients && r.clients.length){
-      const c = r.clients[0];
-      state.name = c.name; state.isMember = !!c.isMember; state.memberSince = c.memberSince || null;
-      $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${c.isMember ? " 👑 Sócio Upgrade — preço de sócio aplicado automaticamente" : ""}.</div>`;
-      $("newNameBox").classList.add("hidden");
-    } else {
-      state.name = ""; state.isMember = false;
-      $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome abaixo para criar seu cadastro — é uma vez só.</div>`;
-      $("newNameBox").classList.remove("hidden");
-    }
-    $("bookingCard").classList.remove("hidden");
-    renderServices(); renderDays(); renderSummary();
-  } catch (e){ showApiError(e.message); }
-  $("btnIdentify").disabled = false; $("btnIdentify").textContent = "Identificar";
-});
-$("socioCpf").addEventListener("input", e => {
-  let d = onlyDigits(e.target.value).slice(0, 11);
-  if (d.length > 9) d = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, "$1.$2.$3-$4");
-  else if (d.length > 6) d = d.replace(/(\d{3})(\d{3})(\d{0,3})/, "$1.$2.$3");
-  else if (d.length > 3) d = d.replace(/(\d{3})(\d{0,3})/, "$1.$2");
-  e.target.value = d;
-});
-
-/* ---------- serviços / dias / horários ---------- */
+/* ---------- serviços (cartões iguais aos do cartão) ---------- */
 function renderServices(){
   const box = $("services"); box.innerHTML = "";
-  const table = priceTable(state.isMember, state.date || new Date().toISOString().slice(0, 10));
   for (const key of ["corte", "barba", "combo", "sobrancelha", "progressiva"]){
-    const row = document.createElement("div");
-    row.className = "svc" + (state.services.has(key) ? " on" : "");
-    const extra = key === "progressiva" ? " · 30 min · sem desconto de sócio" : key === "combo" ? " · 1h" : " · 30 min";
-    row.innerHTML = `<div><b>${SERVICE_LABEL[key]}</b><span>${DURATIONS[key]} min${extra.replace(/^ · \d+ min/, "")}</span></div>
-      <div class="price">${state.isMember && table[key] !== PRICES.avulso[key] ? `<span class="strike">avulso ${money(PRICES.avulso[key])}</span>` : ""}
-      <b>sócio ${money(table[key])}</b>${!state.isMember ? `<span class="strike">${money(PRICES.avulso[key])}</span>` : ""}</div>
-      <button type="button">${state.services.has(key) ? "✓ Escolhido" : "Escolher"}</button>`;
-    row.querySelector("button").addEventListener("click", () => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "service";
+    btn.setAttribute("aria-pressed", state.services.has(key) ? "true" : "false");
+    btn.dataset.id = key;
+    btn.innerHTML =
+      '<span class="check" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><path d="M4 12.5l5 5L20 6.5"/></svg></span>' +
+      (key === "combo" ? '<span class="badge">Mais pedido</span>' : "") +
+      "<h3>" + SERVICE_LABEL[key] + "</h3><p>" + SERVICE_DESC[key] + "</p>" +
+      '<span class="price">' + money(PRICES.avulso[key]) + "</span>" +
+      '<span class="member-price">' + SOCIO_LINE[key] + "</span>";
+    btn.addEventListener("click", () => {
       if (key === "combo"){ state.services.delete("corte"); state.services.delete("barba"); }
       if (key === "corte" || key === "barba"){ state.services.delete("combo"); }
       state.services.has(key) ? state.services.delete(key) : state.services.add(key);
-      renderServices(); renderSlots(); renderSummary();
+      hideError("err-service");
+      renderServices(); renderTimes(); updateSummary();
     });
-    box.appendChild(row);
+    box.appendChild(btn);
   }
-  const norm = normalizeServices([...state.services]);
   const note = $("comboNote");
-  if (state.services.has("corte") && state.services.has("barba")){
-    note.classList.remove("hidden");
-    note.textContent = `Combo aplicado: corte + barba na mesma comanda vira combo — ${money(table.combo)} (${isSegTer(state.date || new Date().toISOString().slice(0,10)) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}), nunca R$ 30 + R$ 30.`;
-  } else note.classList.add("hidden");
-  $("whoLine").textContent = state.name ? `Agendando como ${state.name}${state.isMember ? " — Sócio Upgrade 👑" : ""}.` : "";
+  if (note){
+    if (state.services.has("corte") && state.services.has("barba")){
+      note.classList.remove("hidden");
+      const table = priceTable(state.isMember, state.date || new Date().toISOString().slice(0, 10));
+      note.textContent = `Combo aplicado: corte + barba na mesma comanda vira combo — ${money(table.combo)} (${isSegTer(state.date || new Date().toISOString().slice(0,10)) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}), nunca R$ 30 + R$ 30.`;
+    } else note.classList.add("hidden");
+  }
 }
+
+/* ---------- dias: próximos 14 dias (igual ao cartão) ---------- */
 function renderDays(){
   const box = $("days"); box.innerHTML = "";
-  const today = new Date();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
   for (let i = 0; i < CONFIG.DAYS_AHEAD; i++){
-    const d = new Date(today); d.setDate(today.getDate() + i);
-    const iso = d.toISOString().slice(0, 10);
-    const b = document.createElement("button"); b.type = "button";
-    b.className = state.date === iso ? "active" : "";
-    b.innerHTML = `<b>${d.getDate()}</b><span>${["dom","seg","ter","qua","qui","sex","sáb"][d.getDay()]} · ${["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][d.getMonth()]}</span>`;
-    b.addEventListener("click", async () => { state.date = iso; state.time = ""; renderDays(); renderServices(); await loadAvailability(); renderSlots(); renderSummary(); });
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+    const iso = date.toISOString().slice(0, 10);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "day";
+    b.setAttribute("aria-pressed", state.date === iso ? "true" : "false");
+    b.innerHTML =
+      '<span class="dow">' + DOW_SHORT[date.getDay()] + "</span>" +
+      '<span class="dnum">' + date.getDate() + "</span>" +
+      '<span class="dmon">' + MONTHS_SHORT[date.getMonth()] + "</span>" +
+      (i === 0 ? '<span class="today-tag">Hoje</span>' : i === 1 ? '<span class="today-tag">Amanhã</span>' : "");
+    b.addEventListener("click", async () => {
+      state.date = iso; state.time = "";
+      renderDays(); renderServices(); await loadAvailability(); renderTimes(); updateSummary();
+      hideError("err-day");
+    });
     box.appendChild(b);
   }
-  if (!state.date){ state.date = today.toISOString().slice(0, 10); }
 }
 async function loadAvailability(){
   if (!apiConfigured() || !state.date) return;
@@ -186,70 +177,199 @@ async function loadAvailability(){
     state.availability = r.occupied || [];
   } catch (e){ showApiError(e.message); }
 }
-function renderSlots(){
-  const box = $("slots"); box.innerHTML = "";
+
+/* ---------- horários: 9h às 20h30, de 30 em 30 min (igual ao cartão) ---------- */
+function renderTimes(){
+  const box = $("times"); box.innerHTML = "";
   const now = new Date();
   const isToday = state.date === now.toISOString().slice(0, 10);
-  const pricing = priceComanda([...state.services], state.isMember, state.date);
-  for (let h = CONFIG.OPEN_HOUR; h <= 20; h++) for (const m of [0, 30]){
-    const t = `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`;
-    if (h === 20 && m === 30 && pricing.minutes > 30) continue; // combo (1h) não cabe às 20h30
-    const btn = document.createElement("button"); btn.type = "button"; btn.textContent = t;
-    const past = isToday && (h * 60 + m) <= now.getHours() * 60 + now.getMinutes();
-    const busy = state.availability.some(o => overlaps(t, pricing.minutes || 30, o.time, o.minutes || 30));
-    btn.disabled = past || busy;
-    btn.className = state.time === t ? "active" : "";
-    btn.addEventListener("click", () => { state.time = t; renderSlots(); renderSummary(); });
+  const pricing = priceComanda([...state.services], state.isMember, state.date || new Date().toISOString().slice(0, 10));
+  let anyEnabled = false;
+  for (let mins = 9 * 60; mins <= 20 * 60 + 30; mins += 30){
+    const h = Math.floor(mins / 60), mm = mins % 60;
+    const hhmm = String(h).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    if (h === 20 && mm === 30 && pricing.minutes > 30) continue; // combo (1h) não cabe às 20h30
+    const past = isToday && (h < now.getHours() || (h === now.getHours() && mm <= now.getMinutes()));
+    const busy = state.availability.some(o => overlaps(hhmm, pricing.minutes || 30, o.time, o.minutes || 30));
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "time";
+    btn.textContent = timeLabel(hhmm);
+    btn.setAttribute("aria-pressed", state.time === hhmm ? "true" : "false");
+    if (past || busy){ btn.disabled = true; if (state.time === hhmm) state.time = ""; }
+    else {
+      anyEnabled = true;
+      btn.addEventListener("click", () => {
+        state.time = hhmm;
+        box.querySelectorAll(".time").forEach(el => el.setAttribute("aria-pressed", el === btn ? "true" : "false"));
+        hideError("err-time");
+        updateSummary();
+      });
+    }
     box.appendChild(btn);
   }
+  if (isToday && !anyEnabled){
+    const p = document.createElement("p");
+    p.className = "times-empty";
+    p.textContent = "Os horários de hoje já passaram. Escolha outro dia acima.";
+    box.appendChild(p);
+  }
 }
-function renderSummary(){
-  const p = priceComanda([...state.services], state.isMember, state.date);
-  const el = $("summary");
-  if (!state.services.size){ el.innerHTML = `<div class="row"><span>Escolha ao menos um serviço.</span></div>`; return; }
+
+/* ---------- convite do Sócio (igual ao cartão) ---------- */
+/* Preço de sócio da comanda atual em seg–ter e em qua–dom (terça e quarta de referência). */
+function socioTotalsForSelection(){
+  const sel = [...state.services];
+  if (!sel.length) return null;
+  const seg = priceComanda(sel, true, "2026-12-22"); // terça
+  const qua = priceComanda(sel, true, "2026-12-23"); // quarta
+  return { seg: seg.total, qua: qua.total, saving: Math.max(seg.saving, qua.saving), single: sel.length === 1 };
+}
+function updateSummary(){
+  const p = priceComanda([...state.services], state.isMember, state.date || new Date().toISOString().slice(0, 10));
+  $("sum-service").textContent = p.services.length ? p.services.map(s => SERVICE_LABEL[s]).join(" + ") : "—";
   const d = state.date ? new Date(state.date + "T12:00:00") : null;
-  const dateTxt = d ? `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}` : "—";
-  el.innerHTML = `
-    <div class="row"><span>Serviços</span><span>${p.services.map(s => SERVICE_LABEL[s]).join(" + ")}</span></div>
-    <div class="row"><span>Dia / horário</span><span>${dateTxt} ${state.time ? "às " + state.time + "–" + addMinutes(state.time, p.minutes) : "— escolha o horário"}</span></div>
-    <div class="row"><span>Duração</span><span>${p.minutes} min</span></div>
-    ${p.saving > 0 ? `<div class="row"><span>Preço cheio</span><span class="strike">${money(p.full)}</span></div>` : ""}
-    <div class="row total"><span>Total</span><span>${money(p.total)}${p.saving > 0 ? ` <span class="save">você economiza ${money(p.saving)}</span>` : ""}</span></div>
-    ${state.isMember ? `<div class="row"><span></span><span>Como sócio, esta visita sairia por ${money(p.total)} — você economizaria ${money(p.saving)}.</span></div>` : ""}`;
+  $("sum-day").textContent = d ? DOW_SHORT[d.getDay()] + ", " + d.getDate() + " de " + MONTHS_SHORT[d.getMonth()] : "—";
+  $("sum-time").textContent = state.time ? timeLabel(state.time) : "—";
+  $("sum-total").textContent = money(state.services.size ? p.total : 0);
+  $("mb-total").textContent = money(state.services.size ? p.total : 0);
+  const savingEl = $("sum-saving");
+  if (state.services.size && state.isMember && p.saving > 0){
+    savingEl.textContent = "Você economiza " + money(p.saving) + " como sócio";
+    savingEl.classList.add("show");
+  } else savingEl.classList.remove("show");
+
+  /* Convite do sócio para quem ainda não é sócio (lógica do cartão). */
+  const callout = $("sum-socio-callout");
+  const serviceInvite = $("service-invite");
+  const mbInvite = $("mb-invite");
+  if (state.isMember){
+    callout.classList.remove("show");
+    serviceInvite.hidden = true;
+    mbInvite.hidden = true;
+  } else {
+    serviceInvite.hidden = false;
+    mbInvite.hidden = false;
+    if (state.services.size && state.date){
+      const pm = priceComanda([...state.services], true, state.date);
+      $("sum-socio-text").innerHTML =
+        "Como sócio, esta visita sairia por <strong>" + money(pm.total) +
+        "</strong> — você economizaria <strong>" + money(pm.saving) + "</strong>.";
+      callout.classList.add("show");
+      $("mb-invite-text").innerHTML =
+        "Como sócio: <strong>" + money(pm.total) + "</strong> — economiza <strong>" + money(pm.saving) + "</strong> nesta visita.";
+    } else {
+      callout.classList.remove("show");
+      $("mb-invite-text").innerHTML = "Sócio economiza <strong>até R$ 50 por visita</strong>.";
+    }
+    const t = socioTotalsForSelection();
+    if (t){
+      const label = t.single ? "Neste serviço" : "Nesta visita";
+      $("service-invite-text").innerHTML =
+        label + ", sócio paga <strong>" + money(t.seg) + " seg–ter</strong> e <strong>" +
+        money(t.qua) + " qua–dom</strong> — economiza até <strong>" + money(t.saving) + " por visita</strong>.";
+    } else {
+      $("service-invite-text").innerHTML =
+        "Sócio Upgrade economiza <strong>até R$ 50 por visita</strong> — a anuidade de R$ 199 se paga em 4 combos de segunda a terça.";
+    }
+  }
 }
+
+/* ---------- identificação do cliente (passo 4: Seus dados) ---------- */
+$("btnIdentify").addEventListener("click", async () => {
+  clearApiError();
+  const phone = onlyDigits($("phone").value);
+  if (phone.length < 10 || phone.length > 11){ alert("Digite seu WhatsApp com DDD, só números. Ex.: 84999647118"); return; }
+  state.phone = phone;
+  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
+  const btn = $("btnIdentify"); btn.disabled = true; btn.textContent = "Identificando…";
+  try {
+    const r = await api("identifyClient", { phone });
+    $("identifyBox").classList.remove("hidden");
+    if (r.clients && r.clients.length){
+      const c = r.clients[0];
+      state.name = c.name; state.identified = true; state.isMember = !!c.isMember; state.memberSince = c.memberSince || null;
+      $("name").value = c.name; $("name").disabled = true;
+      $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${c.isMember ? " 👑 Sócio Upgrade — preço de sócio aplicado automaticamente" : ""}.</div>`;
+    } else {
+      state.name = ""; state.identified = false; state.isMember = false;
+      $("name").value = ""; $("name").disabled = false;
+      $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
+      $("name").focus();
+    }
+    hideError("err-phone");
+    renderServices(); renderTimes(); updateSummary();
+  } catch (e){ showApiError(e.message); }
+  btn.disabled = false; btn.textContent = "Identificar";
+});
+$("phone").addEventListener("input", () => {
+  /* Trocou o número: a identificação anterior não vale mais. */
+  if (state.identified){ state.identified = false; state.isMember = false; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
+});
+$("name").addEventListener("input", function(){ this.classList.remove("invalid"); hideError("err-name"); });
+$("socioCpf").addEventListener("input", e => {
+  let d = onlyDigits(e.target.value).slice(0, 11);
+  if (d.length > 9) d = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, "$1.$2.$3-$4");
+  else if (d.length > 6) d = d.replace(/(\d{3})(\d{3})(\d{0,3})/, "$1.$2.$3");
+  else if (d.length > 3) d = d.replace(/(\d{3})(\d{0,3})/, "$1.$2");
+  e.target.value = d;
+});
+
+/* ---------- lembrete no WhatsApp ---------- */
+document.querySelectorAll("#reminderRow button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#reminderRow button").forEach(x => x.classList.remove("active"));
+  b.classList.add("active"); state.reminderMin = b.dataset.min === "" ? null : Number(b.dataset.min);
+}));
 
 /* ---------- confirmar agendamento (DIRETO, sem WhatsApp) ---------- */
 async function confirmBooking(){
   clearApiError();
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); window.scrollTo({ top: 0 }); return; }
-  if (!state.phone){ alert("Identifique-se com seu WhatsApp primeiro."); return; }
-  if (!state.name){ state.name = $("clientName").value.trim(); }
-  if (!state.name){ alert("Digite seu nome para criar o cadastro."); return; }
-  if (!state.services.size){ alert("Escolha ao menos um serviço."); return; }
-  if (!state.date || !state.time){ alert("Escolha o dia e o horário."); return; }
+  const name = $("name").value.trim();
+  let firstBad = null;
+  if (!state.services.size){ showError("err-service"); firstBad = firstBad || "services"; }
+  if (!state.date){ showError("err-day"); firstBad = firstBad || "days"; }
+  if (!state.time){ showError("err-time"); firstBad = firstBad || "times"; }
+  if (!state.identified){ showError("err-phone"); firstBad = firstBad || "phone"; }
+  if (!name){ showError("err-name"); $("name").classList.add("invalid"); firstBad = firstBad || "name"; }
+  if (firstBad){
+    const el = $(firstBad);
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (firstBad === "name") el.focus({ preventScroll: true });
+    return;
+  }
+  state.name = name;
   const p = priceComanda([...state.services], state.isMember, state.date);
-  const btn = $("btnConfirm"); btn.disabled = true; btn.textContent = "Reservando…";
+  const btn = $("confirm-btn"); btn.disabled = true; btn.textContent = "Reservando…";
   try {
     const r = await api("createAppointment", {
       phone: state.phone, name: state.name, services: p.services,
       date: state.date, time: state.time, reminderMinutes: state.reminderMin || null,
     });
-    if (r.conflict){ alert("Esse horário acabou de ser ocupado. Escolha outro horário."); await loadAvailability(); renderSlots(); return; }
+    if (r.conflict){ alert("Esse horário acabou de ser ocupado. Escolha outro horário."); await loadAvailability(); renderTimes(); return; }
     $("successText").textContent = `${state.name}, seu ${p.services.map(s => SERVICE_LABEL[s]).join(" + ")} está marcado para ${state.date.split("-").reverse().join("/")} às ${state.time} (${p.minutes} min) — total ${money(r.total ?? p.total)}.`;
-    showView("success");
+    $("agendar").classList.add("hidden"); $("mine").classList.add("hidden"); $("success").classList.remove("hidden");
+    window.scrollTo({ top: 0 });
   } catch (e){ showApiError(e.message); }
   btn.disabled = false; btn.textContent = "Confirmar agendamento";
 }
-$("btnConfirm").addEventListener("click", confirmBooking);
-$("bottomConfirm").addEventListener("click", confirmBooking);
-document.querySelectorAll("#reminderRow button").forEach(b => b.addEventListener("click", () => {
-  document.querySelectorAll("#reminderRow button").forEach(x => x.classList.remove("active"));
-  b.classList.add("active"); state.reminderMin = b.dataset.min === "" ? null : Number(b.dataset.min);
-}));
-$("btnSuccessMine").addEventListener("click", () => { $("minePhone").value = fmtPhone(state.phone); showView("mine"); loadMine(); });
-$("btnSuccessNew").addEventListener("click", () => { state.services.clear(); state.time = ""; renderServices(); renderSlots(); renderSummary(); showView("book"); });
+$("confirm-btn").addEventListener("click", confirmBooking);
+$("confirm-btn-mobile").addEventListener("click", confirmBooking);
+$("btnSuccessMine").addEventListener("click", () => { $("minePhone").value = fmtPhone(state.phone); showMine(); loadMine(); });
+$("btnSuccessNew").addEventListener("click", () => {
+  state.services.clear(); state.time = ""; state.date = "";
+  renderServices(); renderDays(); renderTimes(); updateSummary();
+  $("success").classList.add("hidden"); $("agendar").classList.remove("hidden");
+  window.scrollTo({ top: 0 });
+});
 
 /* ---------- meus agendamentos ---------- */
+function showMine(){
+  $("agendar").classList.add("hidden"); $("success").classList.add("hidden");
+  $("mine").classList.remove("hidden");
+  $("mine").scrollIntoView({ behavior: "smooth" });
+}
+$("linkMine").addEventListener("click", e => { e.preventDefault(); if (state.phone) $("minePhone").value = fmtPhone(state.phone); showMine(); if (state.phone) loadMine(); });
 async function loadMine(){
   clearApiError();
   const phone = onlyDigits($("minePhone").value);
@@ -261,7 +381,7 @@ async function loadMine(){
     if (!r.appointments || !r.appointments.length){ box.innerHTML = `<p class="muted">Nenhum agendamento futuro encontrado para esse número.</p>`; return; }
     box.innerHTML = "";
     for (const a of r.appointments){
-      const div = document.createElement("div"); div.className = "band" + (a.status === "concluido" ? " done" : "");
+      const div = document.createElement("div"); div.className = "mine-item" + (a.status === "concluido" ? " done" : "");
       div.innerHTML = `<b>${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")}</b>
         <div class="meta">${a.date.split("-").reverse().join("/")} às ${a.time} · ${money(a.total)} · ${a.status === "agendado" ? "agendado" : a.status}</div>
         <div class="actions">
@@ -287,7 +407,7 @@ async function loadMine(){
 }
 $("btnMine").addEventListener("click", loadMine);
 
-/* ---------- sócio ---------- */
+/* ---------- sócio: cadastro + Pix (igual ao cartão) ---------- */
 function validCpf(d){
   d = onlyDigits(d); if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
   const calc = n => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
@@ -301,116 +421,35 @@ $("btnSocio").addEventListener("click", async () => {
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
   try {
     const r = await api("requestMembership", { phone, name, cpf: onlyDigits(cpf) });
-    $("socioResult").innerHTML = `<div class="alert ok">Pedido registrado. Pague a anuidade de <b>${money(r.amount || FEE)}</b> com a chave Pix abaixo e envie o comprovante no WhatsApp (84) 99641-7118. Assim que o barbeiro confirmar o Pix, sua anuidade ativa por 1 ano.</div>
+    $("socioResult").innerHTML = `<div class="alert ok">Pedido registrado. Pague a anuidade de <b>${money(r.amount || FEE)}</b> com a chave Pix abaixo e envie o comprovante no WhatsApp (84) 99641-7118. Assim que a barbearia confirmar o Pix, sua anuidade ativa por 1 ano.</div>
       <div class="pixbox">Chave Pix (CNPJ): <code>${CONFIG.PIX_KEY}</code><br>
-      <button class="btn btn-ghost" type="button" id="btnCopyPix2" style="margin-top:10px">Copiar chave Pix</button></div>`;
-    $("btnCopyPix2").addEventListener("click", () => copyPix());
+      <div class="btn-row" style="margin-top:10px"><button class="btn btn-ghost" type="button" id="btnCopyPix2">Copiar chave Pix</button></div></div>`;
+    $("btnCopyPix2").addEventListener("click", () => copyPixKey($("btnCopyPix2")));
   } catch (e){ showApiError(e.message); }
 });
-function copyPix(){
-  navigator.clipboard?.writeText(CONFIG.PIX_KEY).then(() => alert("Chave Pix copiada: " + CONFIG.PIX_KEY));
+function copyPixKey(btn){
+  const key = CONFIG.PIX_KEY;
+  const done = () => { btn.textContent = "Chave copiada!"; setTimeout(() => { btn.textContent = "Copiar chave Pix"; }, 2200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(key).then(done, () => fallbackCopy(key, done));
+  else fallbackCopy(key, done);
 }
-$("btnCopyPix")?.addEventListener("click", copyPix);
-
-/* ---------- barbeiro (PIN conferido no servidor) ---------- */
-$("btnPin").addEventListener("click", async () => {
-  clearApiError();
-  const pin = $("pin").value.trim();
-  if (!/^\d{4,8}$/.test(pin)){ $("pinMsg").textContent = "O PIN tem de 4 a 8 dígitos."; return; }
-  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
-  try {
-    const r = await api("verifyPin", { pin });
-    state.staffToken = r.token; sessionStorage.setItem("upgrade_staff_token", r.token);
-    $("pinCard").classList.add("hidden"); $("staffArea").classList.remove("hidden");
-    loadStaff();
-  } catch (e){ $("pinMsg").textContent = "PIN incorreto. Tente de novo."; }
-});
-$("btnLogout").addEventListener("click", () => {
-  state.staffToken = ""; sessionStorage.removeItem("upgrade_staff_token");
-  $("staffArea").classList.add("hidden"); $("pinCard").classList.remove("hidden"); $("pin").value = "";
-});
-$("btnChangePin").addEventListener("click", async () => {
-  const np = $("newPin").value.trim();
-  if (!/^\d{4,8}$/.test(np)){ $("settingsMsg").textContent = "Novo PIN: 4 a 8 dígitos."; return; }
-  try { await api("changePin", { token: state.staffToken, newPin: np }); $("settingsMsg").textContent = "PIN trocado. Guarde o novo PIN — o antigo não funciona mais."; $("newPin").value = ""; }
-  catch (e){ showApiError(e.message); }
-});
-function setStaffDate(d){ state.staffDate = d; $("staffDate").value = d; loadStaff(); }
-$("btnToday").addEventListener("click", () => setStaffDate(new Date().toISOString().slice(0, 10)));
-$("btnPrevDay").addEventListener("click", () => { const d = new Date(state.staffDate); d.setDate(d.getDate() - 1); setStaffDate(d.toISOString().slice(0, 10)); });
-$("btnNextDay").addEventListener("click", () => { const d = new Date(state.staffDate); d.setDate(d.getDate() + 1); setStaffDate(d.toISOString().slice(0, 10)); });
-$("staffDate").addEventListener("change", e => setStaffDate(e.target.value));
-$("btnBlock").addEventListener("click", async () => {
-  const start = $("blockStart").value.trim(), end = $("blockEnd").value.trim(), reason = $("blockReason").value.trim();
-  if (!start || !end || !reason){ alert("Informe início, fim e o motivo do bloqueio."); return; }
-  try { await api("createBlock", { token: state.staffToken, date: state.staffDate, start, end, reason }); loadStaff(); }
-  catch (e){ showApiError(e.message); }
-});
-async function loadStaff(){
-  if (!state.staffToken) return;
-  $("staffDate").value = state.staffDate;
-  const d = new Date(state.staffDate + "T12:00:00");
-  $("staffDateTitle").textContent = `${["domingo","segunda","terça","quarta","quinta","sexta","sábado"][d.getDay()]}, ${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;
-  try {
-    const [appts, blocks, members] = await Promise.all([
-      api("listAppointments", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
-      api("listBlocks", { token: state.staffToken, from: state.staffDate, to: state.staffDate }),
-      api("listMembers", { token: state.staffToken }),
-    ]);
-    renderTimeline(appts.appointments || [], blocks.blocks || []);
-    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${(appts.appointments || []).length}</b></div>
-      <div class="kv"><span>Recebido no dia</span><b>${money((appts.appointments || []).filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
-    const ml = $("membersList");
-    ml.innerHTML = (members.members || []).map(m =>
-      `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · vence ${m.expiresOn || "—"} · economizou ${money(m.savedThisYear || 0)} esse ano</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
-  } catch (e){ showApiError(e.message); }
+function fallbackCopy(key, done){
+  const ta = document.createElement("textarea");
+  ta.value = key; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) { /* sem cópia automática: a chave está visível na tela */ }
+  document.body.removeChild(ta);
 }
-function renderTimeline(appts, blocks){
-  const tl = $("timeline"); tl.innerHTML = "";
-  const now = new Date(); const isToday = state.staffDate === now.toISOString().slice(0, 10);
-  for (let h = CONFIG.OPEN_HOUR; h < CONFIG.CLOSE_HOUR; h++){
-    const t = `${String(h).padStart(2,"0")}:00`;
-    const hour = document.createElement("div"); hour.className = "hour"; hour.textContent = t;
-    if (isToday && now.getHours() === h) hour.innerHTML += ` <span class="nowline">← agora</span>`;
-    tl.appendChild(hour);
-    for (const a of appts.filter(x => x.time.startsWith(String(h).padStart(2,"0") + ":"))){
-      const div = document.createElement("div"); div.className = "band" + (a.status === "concluido" ? " done" : "");
-      div.innerHTML = `<b>${a.time}–${addMinutes(a.time, a.minutes)} · ${a.name}</b>
-        <div class="meta">${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · ${money(a.total)} · ${a.paid ? "pago ✓" : "pagamento pendente"} · ${fmtPhone(a.phone)}</div>
-        <div class="actions">
-          <button data-act="paid" type="button">${a.paid ? "Desfazer recebido" : "Receber (Pix/dinheiro/cartão)"}</button>
-          <button data-act="done" type="button">Concluir</button>
-          <button data-act="cancel" type="button">Cancelar</button>
-          <button data-act="wa" type="button">WhatsApp</button>
-        </div>`;
-      div.querySelectorAll("button").forEach(btn => btn.addEventListener("click", async () => {
-        try {
-          if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
-          if (btn.dataset.act === "paid"){ await api("setPayment", { token: state.staffToken, id: a.id, paid: !a.paid, method: "pix" }); }
-          if (btn.dataset.act === "done"){ await api("setStatus", { token: state.staffToken, id: a.id, status: "concluido" }); }
-          if (btn.dataset.act === "cancel" && confirm("Cancelar esse agendamento?")){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }
-          loadStaff();
-        } catch (e){ showApiError(e.message); }
-      }));
-      tl.appendChild(div);
-    }
-    for (const b of blocks.filter(x => x.start.startsWith(String(h).padStart(2,"0") + ":"))){
-      const div = document.createElement("div"); div.className = "band blocked";
-      div.innerHTML = `<b>🔒 ${b.start}–${b.end} · Bloqueado</b><div class="meta">${b.reason}</div>
-        <div class="actions"><button type="button">Desbloquear</button></div>`;
-      div.querySelector("button").addEventListener("click", async () => { try { await api("deleteBlock", { token: state.staffToken, id: b.id }); loadStaff(); } catch (e){ showApiError(e.message); } });
-      tl.appendChild(div);
-    }
-  }
-  const rem = $("reminders");
-  const due = appts.filter(a => a.status === "agendado" && a.reminderMinutes);
-  rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(`Olá, ${a.name}! Passando para lembrar do seu horário na Barbearia Upgrade hoje às ${a.time}. Até lá!`)}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
-}
+$("copy-pix").addEventListener("click", function(){ copyPixKey(this); });
+$("send-receipt").href = "https://wa.me/" + CONFIG.WHATSAPP + "?text=" + encodeURIComponent(
+  "Olá, Barbearia Upgrade! Acabei de pagar a anuidade do Sócio Upgrade (R$ 199) pelo Pix. Segue o comprovante para liberar meu desconto."
+);
+$("whats-link").href = "https://wa.me/" + CONFIG.WHATSAPP + "?text=" + encodeURIComponent(
+  "Olá, Barbearia Upgrade! Quero agendar um horário."
+);
 
 /* ---------- início ---------- */
 (function init(){
   if (!apiConfigured()) $("noApi").classList.remove("hidden");
-  renderDays(); renderServices(); renderSlots(); renderSummary();
-  if (state.staffToken){ $("pinCard").classList.add("hidden"); $("staffArea").classList.remove("hidden"); }
-  loadAvailability().then(renderSlots);
+  renderServices(); renderDays(); renderTimes(); updateSummary();
 })();
