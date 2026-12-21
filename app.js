@@ -91,7 +91,7 @@ if (typeof module !== "undefined") module.exports = { priceComanda, normalizeSer
 
 /* ---------- estado ---------- */
 const state = {
-  phone: "", name: "", identified: false, isMember: false, memberSince: null,
+  phone: "", name: "", identified: false, isNew: false, isMember: false, memberSince: null,
   services: new Set(), date: "", time: "", reminderMin: 30,
   availability: [],
 };
@@ -295,11 +295,11 @@ $("btnIdentify").addEventListener("click", async () => {
     $("identifyBox").classList.remove("hidden");
     if (r.clients && r.clients.length){
       const c = r.clients[0];
-      state.name = c.name; state.identified = true; state.isMember = !!c.isMember; state.memberSince = c.memberSince || null;
+      state.name = c.name; state.identified = true; state.isNew = false; state.isMember = !!c.isMember; state.memberSince = c.memberSince || null;
       $("name").value = c.name; $("name").disabled = true;
       $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${c.isMember ? " 👑 Sócio Upgrade — preço de sócio aplicado automaticamente" : ""}.</div>`;
     } else {
-      state.name = ""; state.identified = false; state.isMember = false;
+      state.name = ""; state.identified = false; state.isNew = true; state.isMember = false;
       $("name").value = ""; $("name").disabled = false;
       $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
       $("name").focus();
@@ -311,9 +311,16 @@ $("btnIdentify").addEventListener("click", async () => {
 });
 $("phone").addEventListener("input", () => {
   /* Trocou o número: a identificação anterior não vale mais. */
-  if (state.identified){ state.identified = false; state.isMember = false; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
+  if (state.identified || state.isNew){ state.identified = false; state.isNew = false; state.isMember = false; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
 });
-$("name").addEventListener("input", function(){ this.classList.remove("invalid"); hideError("err-name"); });
+$("name").addEventListener("input", function(){
+  this.classList.remove("invalid"); hideError("err-name");
+  /* Número novo: ao digitar o nome, o cadastro fica identificado — o
+     backend cria o cliente na confirmação. Antes, nada marcava
+     identified=true aqui e o agendamento sempre recusava. */
+  if (state.isNew && this.value.trim()){ state.identified = true; hideError("err-phone"); }
+  if (state.isNew && !this.value.trim()){ state.identified = false; }
+});
 $("socioCpf").addEventListener("input", e => {
   let d = onlyDigits(e.target.value).slice(0, 11);
   if (d.length > 9) d = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, "$1.$2.$3-$4");

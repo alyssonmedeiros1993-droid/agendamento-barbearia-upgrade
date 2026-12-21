@@ -91,6 +91,31 @@
     </div>
 
     <div class="card">
+      <h2>Novo agendamento</h2>
+      <p class="sub">Para encaixar um cliente na hora (walk-in) ou agendar por ele. Se o WhatsApp for novo, o cadastro é criado na hora.</p>
+      <label for="nbName">Nome do cliente</label>
+      <input id="nbName" type="text" placeholder="Nome do cliente" autocomplete="off">
+      <label for="nbPhone" style="margin-top:10px">WhatsApp (com DDD, só números)</label>
+      <input id="nbPhone" type="tel" inputmode="numeric" placeholder="Ex.: 84999647118" autocomplete="off">
+      <label style="margin-top:10px">Serviço</label>
+      <div class="btn-row" style="flex-wrap:wrap;gap:8px">
+        <label class="muted"><input type="checkbox" name="nbService" value="corte"> Corte (R$ 50)</label>
+        <label class="muted"><input type="checkbox" name="nbService" value="barba"> Barba (R$ 50)</label>
+        <label class="muted"><input type="checkbox" name="nbService" value="combo"> Combo (R$ 100)</label>
+        <label class="muted"><input type="checkbox" name="nbService" value="sobrancelha"> Sobrancelha (R$ 20)</label>
+        <label class="muted"><input type="checkbox" name="nbService" value="progressiva"> Progressiva (R$ 80)</label>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <input id="nbDate" type="date">
+        <input id="nbTime" type="text" placeholder="Horário (ex.: 14:30)">
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-green" id="btnNewBooking" type="button">Criar agendamento</button>
+      </div>
+      <p id="nbMsg" class="muted small"></p>
+    </div>
+
+    <div class="card">
       <h2>Próximos agendamentos</h2>
       <p class="sub">Todos os agendamentos dos próximos 14 dias, em todos os dias — não só o dia selecionado acima.</p>
       <div id="upcoming"></div>

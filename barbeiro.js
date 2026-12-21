@@ -92,9 +92,34 @@ $("btnBlock").addEventListener("click", async () => {
   try { await api("createBlock", { token: state.staffToken, date: state.staffDate, start, end, reason }); loadStaff(); }
   catch (e){ showApiError(e.message); }
 });
+/* ---------- novo agendamento (walk-in / agendar pelo cliente) ---------- */
+$("btnNewBooking").addEventListener("click", async () => {
+  clearApiError();
+  const name = $("nbName").value.trim();
+  const phone = onlyDigits($("nbPhone").value);
+  const date = $("nbDate").value || state.staffDate;
+  const time = $("nbTime").value.trim();
+  const services = [...document.querySelectorAll("input[name=nbService]:checked")].map(x => x.value);
+  const msg = $("nbMsg");
+  if (!name){ msg.textContent = "Informe o nome do cliente."; return; }
+  if (phone.length < 10 || phone.length > 11){ msg.textContent = "WhatsApp inválido. Digite com DDD, só números."; return; }
+  if (!services.length){ msg.textContent = "Escolha ao menos um serviço."; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)){ msg.textContent = "Escolha a data."; return; }
+  if (!/^\d{2}:\d{2}$/.test(time)){ msg.textContent = "Horário no formato HH:MM (ex.: 14:30)."; return; }
+  msg.textContent = "Criando…";
+  try {
+    const r = await api("createAppointment", { phone, name, services, date, time, reminderMinutes: null });
+    if (r.conflict){ msg.textContent = "Esse horário já está ocupado. Escolha outro."; return; }
+    msg.textContent = `Agendamento criado: ${name} — ${date.split("-").reverse().join("/")} às ${time} · ${money(r.total)}.`;
+    $("nbName").value = ""; $("nbPhone").value = ""; $("nbTime").value = "";
+    document.querySelectorAll("input[name=nbService]:checked").forEach(x => { x.checked = false; });
+    setStaffDate(date);
+  } catch (e){ showApiError(e.message); msg.textContent = ""; }
+});
 async function loadStaff(){
   if (!state.staffToken) return;
   $("staffDate").value = state.staffDate;
+  if ($("nbDate") && !$("nbDate").value) $("nbDate").value = state.staffDate;
   const d = new Date(state.staffDate + "T12:00:00");
   $("staffDateTitle").textContent = `${["domingo","segunda","terça","quarta","quinta","sexta","sábado"][d.getDay()]}, ${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;
   clearApiError();
