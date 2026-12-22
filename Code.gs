@@ -143,6 +143,17 @@ function memberFor_(phone){
   m.expired = !!exp && exp < today;
   return m;
 }
+/* Dias corridos até o vencimento (negativo se já venceu; null sem data).
+   Usado para o contador de sócio ("faltam N dias") e para a janela de
+   renovação antecipada (60 dias). */
+function daysLeft_(expiresOn){
+  if (!expiresOn) return null;
+  var exp = new Date(dateStr_(expiresOn) + "T12:00:00");
+  if (isNaN(exp)) return null;
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  exp.setHours(0, 0, 0, 0);
+  return Math.round((exp - today) / 86400000);
+}
 function token_(){ return "tok_" + Utilities.getUuid().replace(/-/g, ""); }
 function checkToken_(t){
   var cache = CacheService.getScriptCache();
@@ -151,7 +162,7 @@ function checkToken_(t){
 
 // ---------- entrada HTTP ----------
 function doGet(e){
-  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 5 });
+  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 6 });
 }
 function doPost(e){
   try {
@@ -178,7 +189,15 @@ function route_(b){
     var phone = onlyDigits_(b.phone);
     var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === phone; });
     var m = memberFor_(phone);
-    return { ok: true, clients: clients.map(function(c){ return { name: c.name, phone: c.phone, isMember: !!(m && m.active), memberSince: m ? m.startDate : null }; }) };
+    /* Quanto o sócio já economizou: soma de (full - total) dos
+       agendamentos concluídos dele. Só agendamento concluído conta. */
+    var saved = 0;
+    if (m){
+      saved = rows_("Appointments").filter(function(a){
+        return onlyDigits_(a.phone) === phone && a.status === "concluido";
+      }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
+    }
+    return { ok: true, clients: clients.map(function(c){ return { name: c.name, phone: c.phone, isMember: !!(m && m.active), memberSince: m ? m.startDate : null, expiresOn: m ? dateStr_(m.expiresOn) : null, daysLeft: m ? daysLeft_(m.expiresOn) : null, saved: saved }; }) };
   }
   if (action === "listAvailability"){
     var occ = rows_("Appointments").filter(function(a){
@@ -210,10 +229,10 @@ function route_(b){
     var cpf = onlyDigits_(b.cpf);
     if (cpf.length !== 11) throw new Error("CPF inválido.");
     var ex = memberFor_(b.phone);
-    var fee = feeCents_();
+    var fee = feeCents_(), early = false;
     if (ex && !ex.expired){
       var exp = new Date(ex.expiresOn + "T12:00:00"), now = new Date();
-      if ((exp - now) / 86400000 <= 30) fee = earlyCents_(); // renovação antecipada: 20% off
+      if ((exp - now) / 86400000 <= 60){ fee = earlyCents_(); early = true; } // renovação antecipada (60 dias): 20% off
     }
     var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === onlyDigits_(b.phone); });
     if (!clients.length) append_("Clients", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, createdAt: new Date().toISOString() });
@@ -222,7 +241,7 @@ function route_(b){
       var start = new Date(); var exp2 = new Date(start); exp2.setFullYear(exp2.getFullYear() + 1);
       append_("Members", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, startDate: start.toISOString().slice(0, 10), expiresOn: exp2.toISOString().slice(0, 10), feeCents: fee, feePending: true, createdAt: new Date().toISOString() });
     }
-    return { ok: true, amount: fee / 100, pixKey: cfg_("pixKey", PIX_KEY) };
+    return { ok: true, amount: fee / 100, earlyRenewal: early, pixKey: cfg_("pixKey", PIX_KEY) };
   }
   if (action === "verifyPin"){
     if (String(b.pin) !== String(cfg_("pin", DEFAULT_PIN))) throw new Error("PIN incorreto.");
@@ -248,7 +267,12 @@ function route_(b){
       var saved = rows_("Appointments").filter(function(a){
         return onlyDigits_(a.phone) === onlyDigits_(m.phone) && a.status === "concluido";
       }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
-      return { name: m.name, phone: m.phone, expiresOn: m.expiresOn, isMember: !!(memberFor_(m.phone) && memberFor_(m.phone).active), feePending: String(m.feePending).toLowerCase().match(/true|sim|1/) ? true : false, savedThisYear: saved };
+      var dl = daysLeft_(m.expiresOn);
+      var isActive = !!(memberFor_(m.phone) && memberFor_(m.phone).active);
+      /* Renovação antecipada (20% off, R$ 159) só para sócio ativo e só
+         nos 60 dias antes de vencer. Fora da janela, ou vencido, é R$ 199. */
+      var earlyR = isActive && dl !== null && dl >= 0 && dl <= 60;
+      return { name: m.name, phone: m.phone, expiresOn: m.expiresOn, daysLeft: dl, isMember: isActive, earlyRenewal: earlyR, renewalFee: earlyR ? earlyCents_() / 100 : feeCents_() / 100, feePending: String(m.feePending).toLowerCase().match(/true|sim|1/) ? true : false, savedThisYear: saved };
     });
     return { ok: true, members: ms };
   }

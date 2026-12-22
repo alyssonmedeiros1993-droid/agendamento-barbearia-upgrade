@@ -92,6 +92,7 @@ if (typeof module !== "undefined") module.exports = { priceComanda, normalizeSer
 /* ---------- estado ---------- */
 const state = {
   phone: "", name: "", identified: false, isNew: false, isMember: false, memberSince: null,
+  memberSaved: 0, memberExpiresOn: null, memberDaysLeft: null,
   services: new Set(), date: "", time: "", reminderMin: 30,
   availability: [],
 };
@@ -242,7 +243,10 @@ function updateSummary(){
   $("mb-total").textContent = money(state.services.size ? p.total : 0);
   const savingEl = $("sum-saving");
   if (state.services.size && state.isMember && p.saving > 0){
-    savingEl.textContent = "Você economiza " + money(p.saving) + " como sócio";
+    savingEl.textContent = "Você economiza " + money(p.saving) + " como sócio" + (state.memberSaved > 0 ? " · você já economizou " + money(state.memberSaved) : "");
+    savingEl.classList.add("show");
+  } else if (state.isMember && state.memberSaved > 0){
+    savingEl.textContent = "Você já economizou " + money(state.memberSaved) + " como sócio";
     savingEl.classList.add("show");
   } else savingEl.classList.remove("show");
 
@@ -296,10 +300,20 @@ $("btnIdentify").addEventListener("click", async () => {
     if (r.clients && r.clients.length){
       const c = r.clients[0];
       state.name = c.name; state.identified = true; state.isNew = false; state.isMember = !!c.isMember; state.memberSince = c.memberSince || null;
+      state.memberSaved = c.saved || 0; state.memberExpiresOn = c.expiresOn || null; state.memberDaysLeft = (c.daysLeft !== undefined ? c.daysLeft : null);
       $("name").value = c.name; $("name").disabled = true;
-      $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${c.isMember ? " 👑 Sócio Upgrade — preço de sócio aplicado automaticamente" : ""}.</div>`;
+      let memberLine = "";
+      if (c.isMember){
+        memberLine = " 👑 Sócio Upgrade — preço de sócio aplicado automaticamente";
+        if (c.expiresOn){
+          const ep = c.expiresOn.split("-");
+          memberLine += `<br><span class="muted small">Vence em ${ep[2]}/${ep[1]}/${ep[0]}` + ((c.daysLeft !== null && c.daysLeft !== undefined) ? ` · faltam ${c.daysLeft} dia${c.daysLeft === 1 ? "" : "s"}` : "") + `</span>`;
+        }
+        if (c.saved > 0) memberLine += `<br><span class="muted small">Você já economizou ${money(c.saved)} como sócio</span>`;
+      }
+      $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${memberLine}.</div>`;
     } else {
-      state.name = ""; state.identified = false; state.isNew = true; state.isMember = false;
+      state.name = ""; state.identified = false; state.isNew = true; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
       $("name").value = ""; $("name").disabled = false;
       $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
       $("name").focus();
@@ -311,7 +325,7 @@ $("btnIdentify").addEventListener("click", async () => {
 });
 $("phone").addEventListener("input", () => {
   /* Trocou o número: a identificação anterior não vale mais. */
-  if (state.identified || state.isNew){ state.identified = false; state.isNew = false; state.isMember = false; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
+  if (state.identified || state.isNew){ state.identified = false; state.isNew = false; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
 });
 $("name").addEventListener("input", function(){
   this.classList.remove("invalid"); hideError("err-name");
@@ -438,7 +452,10 @@ $("btnSocio").addEventListener("click", async () => {
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
   try {
     const r = await api("requestMembership", { phone, name, cpf: onlyDigits(cpf) });
-    $("socioResult").innerHTML = `<div class="alert ok">Pedido registrado. Pague a anuidade de <b>${money(r.amount || FEE)}</b> com a chave Pix abaixo e envie o comprovante no WhatsApp (84) 99641-7118. Assim que a barbearia confirmar o Pix, sua anuidade ativa por 1 ano.</div>
+    const socioMsg = r.earlyRenewal
+      ? `Renovação registrada. Você está renovando com antecedência, então a anuidade sai por <b>${money(r.amount || EARLY_RENEWAL)}</b> (20% off) — pague com a chave Pix abaixo e envie o comprovante no WhatsApp (84) 99641-7118. Assim que a barbearia confirmar o Pix, seu sócio renova por mais 1 ano.`
+      : `Pedido registrado. Pague a anuidade de <b>${money(r.amount || FEE)}</b> com a chave Pix abaixo e envie o comprovante no WhatsApp (84) 99641-7118. Assim que a barbearia confirmar o Pix, sua anuidade ativa por 1 ano.`;
+    $("socioResult").innerHTML = `<div class="alert ok">${socioMsg}</div>
       <div class="pixbox">Chave Pix (CNPJ): <code>${CONFIG.PIX_KEY}</code><br>
       <div class="btn-row" style="margin-top:10px"><button class="btn btn-ghost" type="button" id="btnCopyPix2">Copiar chave Pix</button></div></div>`;
     $("btnCopyPix2").addEventListener("click", () => copyPixKey($("btnCopyPix2")));

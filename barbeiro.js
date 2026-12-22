@@ -38,6 +38,20 @@ function addMinutes(hhmm, min){
   const t = h * 60 + m + min;
   return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
 }
+/* Texto do lembrete ao cliente: só o serviço e a hora, sem preço, e
+   deixando claro que é automático. Combo vira "corte + barba". */
+function reminderServicesLabel(services){
+  const map = { corte: "corte", barba: "barba", combo: "corte + barba", sobrancelha: "sobrancelha", progressiva: "progressiva" };
+  return (services || []).map(s => map[s] || s).join(" + ");
+}
+function reminderText(a){
+  return `Lembrete automático da Barbearia Upgrade: oi, ${a.name}! Você tem ${reminderServicesLabel(a.services)} hoje às ${a.time}. Até já!`;
+}
+function fmtDateBR(iso){
+  if (!iso) return "—";
+  const p = String(iso).split("-");
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso);
+}
 
 async function api(action, payload = {}){
   const res = await fetch(CONFIG.API_URL, {
@@ -154,8 +168,12 @@ async function loadStaff(){
   }
   if (membersR.ok){
     const ml = $("membersList");
-    ml.innerHTML = (membersR.data.members || []).map(m =>
-      `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · vence ${m.expiresOn || "—"} · economizou ${money(m.savedThisYear || 0)} esse ano</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
+    ml.innerHTML = (membersR.data.members || []).map(m => {
+      const venc = m.expiresOn ? `vence ${fmtDateBR(m.expiresOn)}` : "sem vencimento";
+      const falta = (m.daysLeft !== null && m.daysLeft !== undefined) ? (m.daysLeft >= 0 ? ` · faltam ${m.daysLeft} dia${m.daysLeft === 1 ? "" : "s"}` : ` · vencido há ${-m.daysLeft} dia${m.daysLeft === -1 ? "" : "s"}`) : "";
+      const renov = m.earlyRenewal ? ` · renovação R$ ${m.renewalFee}` : "";
+      return `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · ${venc}${falta} · economizou ${money(m.savedThisYear || 0)} esse ano${renov}</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`;
+    }).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
   }
 }
 async function apiWithRetry(action, payload){
@@ -227,7 +245,7 @@ function renderTimeline(appts, blocks){
   }
   const rem = $("reminders");
   const due = appts.filter(a => a.status === "agendado" && a.reminderMinutes);
-  rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(`Olá, ${a.name}! Passando para lembrar do seu horário na Barbearia Upgrade hoje às ${a.time}. Até lá!`)}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
+  rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(reminderText(a))}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
 }
 
 /* ---------- início ---------- */
