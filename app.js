@@ -94,7 +94,7 @@ const state = {
   phone: "", name: "", identified: false, isNew: false, isMember: false, memberSince: null,
   memberSaved: 0, memberExpiresOn: null, memberDaysLeft: null,
   services: new Set(), date: "", time: "", reminderMin: 30,
-  availability: [],
+  availability: [], identifying: false,
 };
 const DOW_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -294,6 +294,7 @@ $("btnIdentify").addEventListener("click", async () => {
   state.phone = phone;
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
   const btn = $("btnIdentify"); btn.disabled = true; btn.textContent = "Identificando…";
+  state.identifying = true;
   try {
     const r = await api("identifyClient", { phone });
     $("identifyBox").classList.remove("hidden");
@@ -313,14 +314,26 @@ $("btnIdentify").addEventListener("click", async () => {
       }
       $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${memberLine}.</div>`;
     } else {
-      state.name = ""; state.identified = false; state.isNew = true; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
-      $("name").value = ""; $("name").disabled = false;
-      $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
-      $("name").focus();
+      /* Cliente novo: NÃO apaga o nome já digitado. O campo do nome vem
+         antes do WhatsApp no formulário, então o cliente normalmente já
+         digitou o nome antes de tocar em Identificar. Antes, o nome era
+         limpo aqui e a confirmação travava: o cliente achava que o nome
+         estava preenchido, tocava em Confirmar e nada avançava. */
+      const typedName = $("name").value.trim();
+      state.name = typedName; state.identified = !!typedName; state.isNew = true; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
+      $("name").disabled = false;
+      if (typedName){
+        $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${typedName}</b> — cadastro novo, criado na confirmação.</div>`;
+        hideError("err-name"); hideError("err-phone");
+      } else {
+        $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
+        $("name").focus();
+      }
     }
     hideError("err-phone");
     renderServices(); renderTimes(); updateSummary();
   } catch (e){ showApiError(e.message); }
+  state.identifying = false;
   btn.disabled = false; btn.textContent = "Identificar";
 });
 $("phone").addEventListener("input", () => {
@@ -352,6 +365,7 @@ document.querySelectorAll("#reminderRow button").forEach(b => b.addEventListener
 /* ---------- confirmar agendamento (DIRETO, sem WhatsApp) ---------- */
 async function confirmBooking(){
   clearApiError();
+  if (state.identifying){ alert("Identificando seu número, aguarde um instante e toque de novo."); return; }
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); window.scrollTo({ top: 0 }); return; }
   const name = $("name").value.trim();
   let firstBad = null;
