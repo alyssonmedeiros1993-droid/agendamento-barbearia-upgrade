@@ -301,6 +301,10 @@ async function autoIdentify(){
   const seq = ++identifySeq;
   state.identifying = true;
   clearApiError();
+  /* Mostra na hora que está conferindo — antes, a espera era silenciosa e
+     parecia que nada estava acontecendo. */
+  $("identifyBox").classList.remove("hidden");
+  $("identifyResult").innerHTML = `<div class="alert">Conferindo seu número…</div>`;
   try {
     const r = await api("identifyClient", { phone });
     if (seq !== identifySeq) return; /* resposta de uma digitação antiga */
@@ -387,18 +391,41 @@ async function confirmBooking(){
   }
   state.name = name;
   const p = priceComanda([...state.services], state.isMember, state.date);
-  const btn = $("confirm-btn"); btn.disabled = true; btn.textContent = "Reservando…";
+  /* Resposta imediata: os DOIS botões (o do formulário e o fixo do celular)
+     mudam na hora, e uma tela "Agendando..." aparece por cima. Antes, só o
+     botão do formulário mudava e no celular não aparecia nada enquanto o
+     servidor respondia — o cliente achava que não tinha agendado. */
+  setConfirmBusy(true);
+  showBookingOverlay(true);
   try {
     const r = await api("createAppointment", {
       phone: state.phone, name: state.name, services: p.services,
       date: state.date, time: state.time, reminderMinutes: state.reminderMin || null,
     });
-    if (r.conflict){ alert("Esse horário acabou de ser ocupado. Escolha outro horário."); await loadAvailability(); renderTimes(); return; }
+    if (r.conflict){ showBookingOverlay(false); setConfirmBusy(false); alert("Esse horário acabou de ser ocupado. Escolha outro horário."); await loadAvailability(); renderTimes(); return; }
+    showBookingOverlay(false);
     $("successText").textContent = `${state.name}, seu ${p.services.map(s => SERVICE_LABEL[s]).join(" + ")} está marcado para ${state.date.split("-").reverse().join("/")} às ${state.time} (${p.minutes} min) — total ${money(r.total ?? p.total)}.`;
     $("agendar").classList.add("hidden"); $("mine").classList.add("hidden"); $("success").classList.remove("hidden");
     window.scrollTo({ top: 0 });
-  } catch (e){ showApiError(e.message); }
-  btn.disabled = false; btn.textContent = "Confirmar agendamento";
+  } catch (e){ showBookingOverlay(false); showApiError(e.message); }
+  setConfirmBusy(false);
+}
+/* Trava/destrava os dois botões de confirmar (formulário + fixo do celular)
+   e mostra/esconde a tela "Agendando...". */
+let mbTotalHTML = null;
+function setConfirmBusy(busy){
+  const btn = $("confirm-btn"); const btnM = $("confirm-btn-mobile");
+  btn.disabled = busy; btn.textContent = busy ? "Reservando…" : "Confirmar agendamento";
+  if (btnM){
+    if (mbTotalHTML === null) mbTotalHTML = btnM.innerHTML;
+    btnM.disabled = busy;
+    btnM.innerHTML = busy ? "Reservando…" : mbTotalHTML;
+    if (!busy) updateSummary();
+  }
+}
+function showBookingOverlay(show){
+  const ov = $("booking-overlay"); if (!ov) return;
+  ov.classList.toggle("hidden", !show);
 }
 $("confirm-btn").addEventListener("click", confirmBooking);
 $("confirm-btn-mobile").addEventListener("click", confirmBooking);

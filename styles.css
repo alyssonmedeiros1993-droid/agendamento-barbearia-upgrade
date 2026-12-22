@@ -480,3 +480,11 @@
 #mineList, #socioResult { margin-top: .9rem; }
 #identifyBox { margin-top: .75rem; }
 #btnIdentify { margin-top: .9rem; }
+
+/* ---------- overlay "Agendando..." (resposta imediata ao confirmar) ---------- */
+.booking-overlay{position:fixed;inset:0;background:rgba(10,10,10,.85);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px}
+.booking-overlay-card{text-align:center;color:#f5c86e;max-width:320px}
+.booking-spinner{width:44px;height:44px;margin:0 auto 16px;border:4px solid rgba(245,200,110,.25);border-top-color:#f5c86e;border-radius:50%;animation:booking-spin .8s linear infinite}
+@keyframes booking-spin{to{transform:rotate(360deg)}}
+.booking-overlay-title{font-size:19px;font-weight:700;margin:0 0 8px}
+.booking-overlay-sub{font-size:15px;color:#fff;margin:0}
