@@ -286,17 +286,25 @@ function updateSummary(){
   }
 }
 
-/* ---------- identificação do cliente (passo 4: Seus dados) ---------- */
-$("btnIdentify").addEventListener("click", async () => {
-  clearApiError();
+/* ---------- identificação automática ao digitar o WhatsApp ---------- */
+/* Não há mais botão "Identificar": ao completar o número, a página busca
+   o cadastro sozinha. Se o número já existe, identifica automaticamente
+   (nome travado + preço de sócio, quando for o caso). Se é número novo,
+   nada trava — o cliente só digita o nome e confirma; o cadastro é
+   criado na confirmação pelo backend. */
+let identifySeq = 0;
+let identifyTimer = null;
+async function autoIdentify(){
   const phone = onlyDigits($("phone").value);
-  if (phone.length < 10 || phone.length > 11){ alert("Digite seu WhatsApp com DDD, só números. Ex.: 84999647118"); return; }
-  state.phone = phone;
+  if (phone.length < 10 || phone.length > 11) return;
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
-  const btn = $("btnIdentify"); btn.disabled = true; btn.textContent = "Identificando…";
+  const seq = ++identifySeq;
   state.identifying = true;
+  clearApiError();
   try {
     const r = await api("identifyClient", { phone });
+    if (seq !== identifySeq) return; /* resposta de uma digitação antiga */
+    state.phone = phone;
     $("identifyBox").classList.remove("hidden");
     if (r.clients && r.clients.length){
       const c = r.clients[0];
@@ -314,39 +322,32 @@ $("btnIdentify").addEventListener("click", async () => {
       }
       $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${c.name}</b>${memberLine}.</div>`;
     } else {
-      /* Cliente novo: NÃO apaga o nome já digitado. O campo do nome vem
-         antes do WhatsApp no formulário, então o cliente normalmente já
-         digitou o nome antes de tocar em Identificar. Antes, o nome era
-         limpo aqui e a confirmação travava: o cliente achava que o nome
-         estava preenchido, tocava em Confirmar e nada avançava. */
-      const typedName = $("name").value.trim();
-      state.name = typedName; state.identified = !!typedName; state.isNew = true; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
+      state.name = $("name").value.trim(); state.identified = false; state.isNew = true; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
       $("name").disabled = false;
-      if (typedName){
-        $("identifyResult").innerHTML = `<div class="alert ok">Agendando como <b>${typedName}</b> — cadastro novo, criado na confirmação.</div>`;
-        hideError("err-name"); hideError("err-phone");
-      } else {
-        $("identifyResult").innerHTML = `<div class="alert warn">Número novo por aqui. Digite seu nome acima para criar seu cadastro — é uma vez só.</div>`;
-        $("name").focus();
-      }
+      $("identifyResult").innerHTML = `<div class="alert ok">Número novo por aqui — é só digitar seu nome acima e confirmar.</div>`;
     }
     hideError("err-phone");
     renderServices(); renderTimes(); updateSummary();
   } catch (e){ showApiError(e.message); }
   state.identifying = false;
-  btn.disabled = false; btn.textContent = "Identificar";
-});
+}
 $("phone").addEventListener("input", () => {
-  /* Trocou o número: a identificação anterior não vale mais. */
-  if (state.identified || state.isNew){ state.identified = false; state.isNew = false; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null; state.name = ""; $("name").value = ""; $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); }
+  /* Trocou o número: a identificação anterior não vale mais. O nome só é
+     limpo quando ele veio do cadastro (cliente já registrado); o nome
+     digitado por um cliente novo é preservado. */
+  if (state.identified || state.isNew){
+    const wasRegistered = state.identified && !state.isNew;
+    state.identified = false; state.isNew = false; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
+    if (wasRegistered){ state.name = ""; $("name").value = ""; }
+    $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary();
+  }
+  /* Número completo: identifica sozinho, sem botão. */
+  clearTimeout(identifyTimer);
+  const phone = onlyDigits($("phone").value);
+  if (phone.length >= 10 && phone.length <= 11) identifyTimer = setTimeout(autoIdentify, 500);
 });
 $("name").addEventListener("input", function(){
   this.classList.remove("invalid"); hideError("err-name");
-  /* Número novo: ao digitar o nome, o cadastro fica identificado — o
-     backend cria o cliente na confirmação. Antes, nada marcava
-     identified=true aqui e o agendamento sempre recusava. */
-  if (state.isNew && this.value.trim()){ state.identified = true; hideError("err-phone"); }
-  if (state.isNew && !this.value.trim()){ state.identified = false; }
 });
 $("socioCpf").addEventListener("input", e => {
   let d = onlyDigits(e.target.value).slice(0, 11);
@@ -372,7 +373,11 @@ async function confirmBooking(){
   if (!state.services.size){ showError("err-service"); firstBad = firstBad || "services"; }
   if (!state.date){ showError("err-day"); firstBad = firstBad || "days"; }
   if (!state.time){ showError("err-time"); firstBad = firstBad || "times"; }
-  if (!state.identified){ showError("err-phone"); firstBad = firstBad || "phone"; }
+  /* Confirmar não exige mais identificação: basta o WhatsApp válido e o
+     nome. O cadastro é criado na confirmação quando o número é novo. */
+  const phoneDigits = onlyDigits($("phone").value);
+  if (phoneDigits.length < 10 || phoneDigits.length > 11){ showError("err-phone"); firstBad = firstBad || "phone"; }
+  else state.phone = phoneDigits;
   if (!name){ showError("err-name"); $("name").classList.add("invalid"); firstBad = firstBad || "name"; }
   if (firstBad){
     const el = $(firstBad);
