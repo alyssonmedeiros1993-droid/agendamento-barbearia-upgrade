@@ -13,6 +13,8 @@
  *   Members      phone | name | cpf | startDate | expiresOn | feeCents | feePending | createdAt
  *   Appointments id | date | time | minutes | phone | name | services | total | full | status | paid | paymentMethod | reminderMinutes | reminderSent | createdAt
  *   Blocks       id | date | start | end | reason | createdAt
+ *   Caixa        id | date | kind | appointmentId | phone | name | amount | method | note | createdAt
+ *                kind: "abertura" | "recebimento" | "fechamento" (v7)
  *
  * Segurança: o PIN do barbeiro é conferido AQUI (verifyPin gera um token
  * de sessão). Nunca confie no PIN conferido só no navegador.
@@ -90,6 +92,7 @@ var HEADERS = {
   Members: ["phone", "name", "cpf", "startDate", "expiresOn", "feeCents", "feePending", "createdAt"],
   Appointments: ["id", "date", "time", "minutes", "phone", "name", "services", "total", "full", "status", "paid", "paymentMethod", "reminderMinutes", "reminderSent", "createdAt"],
   Blocks: ["id", "date", "start", "end", "reason", "createdAt"],
+  Caixa: ["id", "date", "kind", "appointmentId", "phone", "name", "amount", "method", "note", "createdAt"],
 };
 function cfg_(key, def){
   var found = rows_("Config").filter(function(r){ return r.key === key; });
@@ -162,7 +165,7 @@ function checkToken_(t){
 
 // ---------- entrada HTTP ----------
 function doGet(e){
-  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 6 });
+  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 7 });
 }
 function doPost(e){
   try {
@@ -255,6 +258,14 @@ function route_(b){
     setCfg_("pin", String(b.newPin));
     return { ok: true };
   }
+  // --- ação pública do Caixa (v7): NÃO exige token e NUNCA devolve telefone ---
+  if (action === "getVipOfMonth"){
+    var vMonth = b.month ? String(b.month).slice(0, 7) : currentMonth_();
+    if (!/^\d{4}-\d{2}$/.test(vMonth)) throw new Error("Informe o mês (AAAA-MM).");
+    var top = caixaTopSpenders_(vMonth);
+    if (!top.length) return { ok: true, month: vMonth, name: null, total: 0 };
+    return { ok: true, month: vMonth, name: top[0].name, total: top[0].total };
+  }
   // --- ações do barbeiro (exigem token) ---
   if (!checkToken_(b.token)) throw new Error("Sessão expirada. Entre com o PIN de novo.");
   if (action === "listAppointments"){
@@ -302,6 +313,9 @@ function route_(b){
   if (action === "setPayment"){
     var ap2 = findAppt_(b.id); if (!ap2) throw new Error("Agendamento não encontrado.");
     updateRow_("Appointments", ap2._row, { paid: !!b.paid, paymentMethod: b.method || "" });
+    // Gancho do Caixa (v7): pago -> cria/atualiza o recebimento; desfeito -> apaga.
+    if (b.paid) caixaUpsertRecebimento_(ap2, b.method || ap2.paymentMethod || "");
+    else caixaRemoveRecebimento_(ap2.id);
     return { ok: true };
   }
   if (action === "confirmMemberPayment") return renewMember_(b.phone);
@@ -320,11 +334,87 @@ function route_(b){
       services: JSON.stringify(pp.services), total: pp.total, full: pp.full, minutes: pp.minutes };
     if (b.reminderMinutes !== undefined) patch.reminderMinutes = b.reminderMinutes === null ? "" : b.reminderMinutes;
     updateRow_("Appointments", ua._row, patch);
+    // Gancho do Caixa (v7): se a comanda já foi paga, o recebimento acompanha o novo total/nome/telefone.
+    var rec = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === String(b.id); });
+    if (rec.length) updateRow_("Caixa", rec[0]._row, { amount: pp.total, name: newName, phone: newPhone });
     return { ok: true };
   }
   if (action === "deleteAppointment"){
     var da = findAppt_(b.id); if (!da) throw new Error("Agendamento não encontrado.");
     ss_().getSheetByName("Appointments").deleteRow(da._row);
+    // Gancho do Caixa (v7): apagar a comanda apaga o recebimento dela.
+    caixaRemoveRecebimento_(da.id);
+    return { ok: true };
+  }
+  // --- Caixa (v7): todas exigem token, exceto getVipOfMonth (pública, acima) ---
+  if (action === "openCaixa"){
+    var oDate = dateStr_(b.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(oDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    var initial = Number(b.initialAmount);
+    if (isNaN(initial) || initial < 0) throw new Error("Informe o saldo inicial.");
+    if (caixaRows_(oDate).some(function(r){ return r.kind === "abertura"; })) throw new Error("Caixa já aberto.");
+    append_("Caixa", { id: Utilities.getUuid(), date: oDate, kind: "abertura", appointmentId: "", phone: "", name: "", amount: initial, method: "", note: "", createdAt: new Date().toISOString() });
+    // Backfill: comandas já pagas dessa data sem linha de recebimento entram no caixa.
+    var haveRec = {};
+    rows_("Caixa").forEach(function(r){ if (r.kind === "recebimento") haveRec[String(r.appointmentId)] = true; });
+    rows_("Appointments").forEach(function(a){
+      if (dateStr_(a.date) !== oDate) return;
+      if (!String(a.paid).toLowerCase().match(/true|sim|1/)) return;
+      if (!haveRec[String(a.id)]) caixaUpsertRecebimento_(a);
+    });
+    return { ok: true, day: caixaDaySummary_(oDate) };
+  }
+  if (action === "closeCaixa"){
+    var cDate = dateStr_(b.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    var cDay = caixaDaySummary_(cDate);
+    if (!cDay.aberto) throw new Error("Caixa não aberto.");
+    if (cDay.fechado) throw new Error("Caixa já fechado.");
+    var tz = ss_().getSpreadsheetTimeZone() || "America/Sao_Paulo";
+    var hhmm = Utilities.formatDate(new Date(), tz, "HH:mm");
+    append_("Caixa", { id: Utilities.getUuid(), date: cDate, kind: "fechamento", appointmentId: "", phone: "", name: "", amount: cDay.total, method: "", note: "Fechado às " + hhmm + " · " + cDay.countRecebimentos + " comandas · total R$ " + cDay.total, createdAt: new Date().toISOString() });
+    return { ok: true, day: caixaDaySummary_(cDate) };
+  }
+  if (action === "reopenCaixa"){
+    var rDate = dateStr_(b.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    var cSh = ss_().getSheetByName("Caixa");
+    if (cSh){
+      var fech = rows_("Caixa").filter(function(r){ return dateStr_(r.date) === rDate && r.kind === "fechamento"; });
+      fech.sort(function(a, b){ return b._row - a._row; }); // apaga de baixo para cima
+      fech.forEach(function(r){ cSh.deleteRow(r._row); });
+    }
+    return { ok: true, day: caixaDaySummary_(rDate) };
+  }
+  if (action === "getCaixaDay"){
+    return { ok: true, day: caixaDaySummary_(b.date) };
+  }
+  if (action === "getCaixaMonth"){
+    var month = String(b.month || "").slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Informe o mês (AAAA-MM).");
+    var byDate = {};
+    rows_("Caixa").forEach(function(r){
+      var d = dateStr_(r.date);
+      if (d.slice(0, 7) !== month) return;
+      if (!byDate[d]) byDate[d] = true;
+    });
+    var days = Object.keys(byDate).sort().map(function(d){
+      var s = caixaDaySummary_(d);
+      return { date: s.date, aberto: s.aberto, fechado: s.fechado, saldoInicial: s.saldoInicial, totalRecebido: s.totalRecebido, total: s.total, count: s.countRecebimentos };
+    });
+    var totalRecebidoMes = days.reduce(function(s, x){ return s + x.totalRecebido; }, 0);
+    var totalMes = days.reduce(function(s, x){ return s + x.total; }, 0);
+    var countMes = days.reduce(function(s, x){ return s + x.count; }, 0);
+    return { ok: true, month: month, days: days, totalRecebidoMes: totalRecebidoMes, totalMes: totalMes, countRecebimentosMes: countMes };
+  }
+  if (action === "getTopSpenders"){
+    var tMonth = String(b.month || "").slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(tMonth)) throw new Error("Informe o mês (AAAA-MM).");
+    return { ok: true, month: tMonth, ranking: caixaTopSpenders_(tMonth) };
+  }
+  if (action === "deleteCaixaEntry"){
+    var ce = rows_("Caixa").filter(function(r){ return String(r.id) === String(b.id); });
+    if (ce.length) ss_().getSheetByName("Caixa").deleteRow(ce[0]._row);
     return { ok: true };
   }
   if (action === "updateClient"){
@@ -421,6 +511,85 @@ function myAppt_(b, patch){
   if (!a || onlyDigits_(a.phone) !== onlyDigits_(b.phone)) throw new Error("Agendamento não encontrado.");
   updateRow_("Appointments", a._row, patch);
   return { ok: true };
+}
+// ---------- Caixa (v7) ----------
+function caixaRows_(date){
+  return rows_("Caixa").filter(function(r){ return dateStr_(r.date) === date; });
+}
+/* Cria ou atualiza a linha de recebimento de uma comanda paga.
+   method: se passado, vence o paymentMethod da comanda (o setPayment
+   chama com b.method || paymentMethod, porque o objeto appt ainda tem
+   o valor antigo quando o gancho roda). */
+function caixaUpsertRecebimento_(appt, method){
+  var m = method !== undefined ? method : (appt.paymentMethod || "");
+  var id = String(appt.id);
+  var ex = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === id; });
+  if (ex.length){
+    updateRow_("Caixa", ex[0]._row, { amount: Number(appt.total), method: m, name: appt.name, phone: String(appt.phone || "") });
+    return;
+  }
+  append_("Caixa", { id: Utilities.getUuid(), date: dateStr_(appt.date), kind: "recebimento", appointmentId: id,
+    phone: String(appt.phone || ""), name: appt.name, amount: Number(appt.total),
+    method: m, note: "", createdAt: new Date().toISOString() });
+}
+function caixaRemoveRecebimento_(appointmentId){
+  var sh = ss_().getSheetByName("Caixa");
+  if (!sh) return;
+  var all = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === String(appointmentId); });
+  all.sort(function(a, b){ return b._row - a._row; }); // apaga de baixo para cima
+  all.forEach(function(r){ sh.deleteRow(r._row); });
+}
+function fmtCaixaRow_(r){
+  return { id: r.id, date: dateStr_(r.date), kind: r.kind, appointmentId: r.appointmentId || "",
+    phone: String(r.phone || ""), name: r.name || "", amount: Number(r.amount) || 0,
+    method: r.method || "", note: r.note || "", createdAt: r.createdAt || "" };
+}
+/* Resumo do dia. aberturaId/fechamentoId existem para que o teste (e o
+   barbeiro) consiga apagar abertura/fechamento por deleteCaixaEntry. */
+function caixaDaySummary_(date){
+  var d = dateStr_(date);
+  var abertura = null, fechamento = null, recebimentos = [];
+  var saldoInicial = 0;
+  caixaRows_(d).forEach(function(r){
+    if (r.kind === "abertura"){ abertura = r; saldoInicial += Number(r.amount) || 0; }
+    else if (r.kind === "fechamento"){ fechamento = r; }
+    else if (r.kind === "recebimento"){ recebimentos.push(fmtCaixaRow_(r)); }
+  });
+  var totalRecebido = recebimentos.reduce(function(s, r){ return s + r.amount; }, 0);
+  return { date: d, aberto: !!abertura, fechado: !!fechamento,
+    saldoInicial: saldoInicial, recebimentos: recebimentos,
+    totalRecebido: totalRecebido, total: saldoInicial + totalRecebido,
+    countRecebimentos: recebimentos.length,
+    aberturaId: abertura ? String(abertura.id) : null,
+    fechamentoId: fechamento ? String(fechamento.id) : null,
+    fechadoEm: fechamento ? (fechamento.createdAt || "") : null,
+    fechadoTotal: fechamento ? (Number(fechamento.amount) || 0) : null };
+}
+/* Ranking do mês por soma de recebimentos, agrupado por telefone.
+   Ordena por total desc, empate por count desc, depois nome asc. */
+function caixaTopSpenders_(month){
+  var byPhone = {};
+  rows_("Caixa").forEach(function(r){
+    if (r.kind !== "recebimento") return;
+    if (String(r.date || "").slice(0, 7) !== month) return;
+    var phone = String(r.phone || "");
+    if (!byPhone[phone]) byPhone[phone] = { name: r.name || "", phone: phone, total: 0, count: 0 };
+    byPhone[phone].total += Number(r.amount) || 0;
+    byPhone[phone].count += 1;
+    if (r.name) byPhone[phone].name = r.name;
+  });
+  var list = Object.keys(byPhone).map(function(k){ return byPhone[k]; });
+  list.sort(function(a, b){
+    if (b.total !== a.total) return b.total - a.total;
+    if (b.count !== a.count) return b.count - a.count;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  return list;
+}
+/* Mês atual no fuso da planilha (mesmo critério de normVal_). */
+function currentMonth_(){
+  var tz = ss_().getSpreadsheetTimeZone() || "America/Sao_Paulo";
+  return Utilities.formatDate(new Date(), tz, "yyyy-MM");
 }
 /* Confirma o Pix da anuidade (ou renova um sócio já pago): estende a
    validade por 1 ano a partir do vencimento atual quando ainda está
