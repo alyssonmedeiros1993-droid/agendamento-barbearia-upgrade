@@ -1,0 +1,450 @@
+/**
+ * Barbearia Upgrade — Backend do agendamento externo
+ * Google Apps Script + Google Sheet (banco de dados gratuito)
+ *
+ * COMO INSTALAR: ver SETUP.md (passo a passo).
+ * Resumo: crie uma planilha, cole este arquivo em Extensões > Apps Script,
+ * rode seedData() uma vez, implante como Aplicativo da Web (acesso: Qualquer
+ * pessoa) e cole a URL em CONFIG.API_URL no index.html.
+ *
+ * Abas da planilha (criadas sozinhas na primeira execução):
+ *   Config       chave | valor            (pin, preços, taxa, chave Pix)
+ *   Clients      phone | name | cpf | createdAt
+ *   Members      phone | name | cpf | startDate | expiresOn | feeCents | feePending | createdAt
+ *   Appointments id | date | time | minutes | phone | name | services | total | full | status | paid | paymentMethod | reminderMinutes | reminderSent | createdAt
+ *   Blocks       id | date | start | end | reason | createdAt
+ *
+ * Segurança: o PIN do barbeiro é conferido AQUI (verifyPin gera um token
+ * de sessão). Nunca confie no PIN conferido só no navegador.
+ * Preços: o servidor recalcula o preço de cada comanda — o valor que vem
+ * do navegador nunca é aceito sem conferência.
+ */
+
+// ---------- preços e regras (idênticos aos do app.js) ----------
+var PRICES = {
+  avulso:      { corte: 50, barba: 50, combo: 100, sobrancelha: 20, progressiva: 80 },
+  socioSegTer: { corte: 30, barba: 30, combo: 50,  sobrancelha: 10, progressiva: 80 },
+  socioQuaDom: { corte: 40, barba: 40, combo: 70,  sobrancelha: 10, progressiva: 80 },
+};
+var DURATIONS = { corte: 30, barba: 30, combo: 60, sobrancelha: 30, progressiva: 30 };
+var FEE_CENTS = 19900, EARLY_CENTS = 15900; // R$ 199/ano; renovação antecipada R$ 159
+var PIX_KEY = "62.000.184/0001-47";
+var DEFAULT_PIN = "1234"; // PIN inicial — troque em Ajustes no primeiro acesso
+
+// ---------- utilidades de planilha ----------
+function ss_(){ return SpreadsheetApp.getActiveSpreadsheet(); }
+function sheet_(name, headers){
+  var sh = ss_().getSheetByName(name);
+  if (!sh){ sh = ss_().insertSheet(name); sh.appendRow(headers); }
+  return sh;
+}
+function rows_(name){
+  var sh = sheet_(name, HEADERS[name]);
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0], out = [];
+  for (var i = 1; i < vals.length; i++){
+    var o = {}; for (var j = 0; j < head.length; j++) o[head[j]] = normVal_(vals[i][j]);
+    o._row = i + 1; out.push(o);
+  }
+  return out;
+}
+/* A planilha devolve números e datas como tipos nativos (telefone vira
+   número, data vira Date), e o resto do código compara texto. Sem esta
+   normalização, a comparação de datas falhava sempre: nenhum
+   agendamento aparecia na lista e nenhum horário parecia ocupado —
+   foi isso que esvaziou a agenda do barbeiro e deixou duplicar
+   o mesmo horário. Data vira "AAAA-MM-DD" no horário local. */
+function normVal_(v){
+  if (Object.prototype.toString.call(v) === "[object Date]" && !isNaN(v)){
+    // A data/hora que a planilha MOSTRA depende do fuso da planilha.
+    // Formatar no fuso da planilha (e não no do script) evita que um
+    // agendamento de 22/12 vire 21/12 por diferença de fuso.
+    var tz = ss_().getSpreadsheetTimeZone() || "America/Sao_Paulo";
+    // Hora sozinha a planilha guarda como 30/12/1899 + hora: vira "HH:MM".
+    if (Utilities.formatDate(v, tz, "yyyy-MM-dd") === "1899-12-30"){
+      return Utilities.formatDate(v, tz, "HH:mm");
+    }
+    return Utilities.formatDate(v, tz, "yyyy-MM-dd");
+  }
+  return v;
+}
+function dateStr_(v){
+  var s = normVal_(v);
+  if (typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  return String(s || "");
+}
+function append_(name, obj){
+  var sh = sheet_(name, HEADERS[name]);
+  sh.appendRow(HEADERS[name].map(function(h){ return obj[h] === undefined ? "" : obj[h]; }));
+}
+function updateRow_(name, rowNum, obj){
+  var sh = sheet_(name, HEADERS[name]);
+  var head = HEADERS[name];
+  for (var j = 0; j < head.length; j++){
+    if (obj[head[j]] !== undefined) sh.getRange(rowNum, j + 1).setValue(obj[head[j]]);
+  }
+}
+var HEADERS = {
+  Config: ["key", "value"],
+  Clients: ["phone", "name", "cpf", "createdAt"],
+  Members: ["phone", "name", "cpf", "startDate", "expiresOn", "feeCents", "feePending", "createdAt"],
+  Appointments: ["id", "date", "time", "minutes", "phone", "name", "services", "total", "full", "status", "paid", "paymentMethod", "reminderMinutes", "reminderSent", "createdAt"],
+  Blocks: ["id", "date", "start", "end", "reason", "createdAt"],
+};
+function cfg_(key, def){
+  var found = rows_("Config").filter(function(r){ return r.key === key; });
+  return found.length ? found[0].value : def;
+}
+function setCfg_(key, value){
+  var all = rows_("Config");
+  for (var i = 0; i < all.length; i++) if (all[i].key === key){ updateRow_("Config", all[i]._row, { value: value }); return; }
+  append_("Config", { key: key, value: value });
+}
+function ensureConfig_(){
+  sheet_("Config", HEADERS.Config);
+  if (cfg_("pin", "") === "") setCfg_("pin", DEFAULT_PIN);
+  if (cfg_("pixKey", "") === "") setCfg_("pixKey", PIX_KEY);
+  if (cfg_("feeCents", "") === "") setCfg_("feeCents", FEE_CENTS);
+  if (cfg_("earlyCents", "") === "") setCfg_("earlyCents", EARLY_CENTS);
+}
+/* Preços e taxa lidos da aba Config (o app pode alterá-los em Ajustes);
+   sem valor salvo, valem as constantes acima — o comportamento não muda. */
+function prices_(){
+  try { var p = JSON.parse(cfg_("prices", "")); if (p && p.avulso && p.socioSegTer && p.socioQuaDom) return p; } catch (e){}
+  return PRICES;
+}
+function feeCents_(){ return Number(cfg_("feeCents", FEE_CENTS)) || FEE_CENTS; }
+function earlyCents_(){ return Number(cfg_("earlyCents", EARLY_CENTS)) || EARLY_CENTS; }
+function onlyDigits_(v){ return String(v || "").replace(/\D/g, ""); }
+function isSegTer_(dateStr){ var w = new Date(dateStr + "T12:00:00").getDay(); return w === 1 || w === 2; }
+function toMin_(s){ var p = String(s).split(":"); return Number(p[0]) * 60 + Number(p[1]); }
+function overlaps_(aStart, aMin, bStart, bMin){ return toMin_(aStart) < toMin_(bStart) + bMin && toMin_(bStart) < toMin_(aStart) + aMin; }
+function normalizeServices_(services){
+  var s = services.slice();
+  if (s.indexOf("corte") >= 0 && s.indexOf("barba") >= 0){
+    s = s.filter(function(x){ return x !== "corte" && x !== "barba"; }); s.push("combo");
+  }
+  return s;
+}
+function priceComanda_(services, isMember, dateStr){
+  var P = prices_();
+  var table = !isMember ? P.avulso : (isSegTer_(dateStr) ? P.socioSegTer : P.socioQuaDom);
+  var norm = normalizeServices_(services), total = 0, full = 0, minutes = 0;
+  norm.forEach(function(s){ total += table[s]; full += P.avulso[s]; minutes += DURATIONS[s]; });
+  return { services: norm, total: total, full: full, saving: full - total, minutes: minutes };
+}
+function memberFor_(phone){
+  var all = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(phone); });
+  if (!all.length) return null;
+  var m = all[0];
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var exp = m.expiresOn ? new Date(dateStr_(m.expiresOn) + "T12:00:00") : null;
+  m.active = !!exp && exp >= today && !String(m.feePending).toLowerCase().match(/true|sim|1/);
+  m.expired = !!exp && exp < today;
+  return m;
+}
+function token_(){ return "tok_" + Utilities.getUuid().replace(/-/g, ""); }
+function checkToken_(t){
+  var cache = CacheService.getScriptCache();
+  return t && cache.get("staff_" + t) === "1";
+}
+
+// ---------- entrada HTTP ----------
+function doGet(e){
+  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 5 });
+}
+function doPost(e){
+  try {
+    ensureConfig_();
+    var body = JSON.parse(e.postData.contents || "{}");
+    var out = route_(body);
+    return json_(out);
+  } catch (err){
+    return json_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+function json_(obj){
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------- roteador de ações ----------
+function route_(b){
+  var action = b.action;
+  if (action === "getPublicSettings"){
+    return { ok: true, prices: prices_(), fee: feeCents_() / 100, earlyRenewal: earlyCents_() / 100, pixKey: cfg_("pixKey", PIX_KEY), openHour: 9, closeHour: 21 };
+  }
+  if (action === "identifyClient"){
+    var phone = onlyDigits_(b.phone);
+    var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === phone; });
+    var m = memberFor_(phone);
+    return { ok: true, clients: clients.map(function(c){ return { name: c.name, phone: c.phone, isMember: !!(m && m.active), memberSince: m ? m.startDate : null }; }) };
+  }
+  if (action === "listAvailability"){
+    var occ = rows_("Appointments").filter(function(a){
+      return dateStr_(a.date) >= b.from && dateStr_(a.date) <= b.to && (a.status === "agendado" || a.status === "concluido");
+    }).map(function(a){ return { date: a.date, time: a.time, minutes: Number(a.minutes) || 30 }; });
+    var blocks = rows_("Blocks").filter(function(x){ return dateStr_(x.date) >= b.from && dateStr_(x.date) <= b.to; })
+      .map(function(x){ return { date: x.date, time: x.start, minutes: toMin_(x.end) - toMin_(x.start) }; });
+    return { ok: true, occupied: occ.concat(blocks) };
+  }
+  if (action === "createAppointment") return createAppointment_(b);
+  if (action === "listMyAppointments"){
+    var mine = rows_("Appointments").filter(function(a){
+      return onlyDigits_(a.phone) === onlyDigits_(b.phone) && (a.status === "agendado" || a.status === "concluido");
+    }).sort(function(x, y){ return (x.date + x.time) < (y.date + y.time) ? -1 : 1; });
+    return { ok: true, appointments: mine.map(fmtAppt_) };
+  }
+  if (action === "confirmMyAppointment") return myAppt_(b, { status: "concluido" });
+  if (action === "cancelMyAppointment")  return myAppt_(b, { status: "cancelado" });
+  if (action === "rescheduleMyAppointment"){
+    var a = findAppt_(b.id);
+    if (!a || onlyDigits_(a.phone) !== onlyDigits_(b.phone)) throw new Error("Agendamento não encontrado.");
+    var m2 = memberFor_(a.phone);
+    var p = priceComanda_(JSON.parse(a.services), !!(m2 && m2.active), b.date);
+    if (!slotFree_(b.date, b.time, p.minutes, b.id)) return { ok: true, conflict: true };
+    updateRow_("Appointments", a._row, { date: b.date, time: b.time, minutes: p.minutes, total: p.total, full: p.full });
+    return { ok: true };
+  }
+  if (action === "requestMembership"){
+    var cpf = onlyDigits_(b.cpf);
+    if (cpf.length !== 11) throw new Error("CPF inválido.");
+    var ex = memberFor_(b.phone);
+    var fee = feeCents_();
+    if (ex && !ex.expired){
+      var exp = new Date(ex.expiresOn + "T12:00:00"), now = new Date();
+      if ((exp - now) / 86400000 <= 30) fee = earlyCents_(); // renovação antecipada: 20% off
+    }
+    var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === onlyDigits_(b.phone); });
+    if (!clients.length) append_("Clients", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, createdAt: new Date().toISOString() });
+    if (ex) updateRow_("Members", ex._row, { feePending: true, feeCents: fee });
+    else {
+      var start = new Date(); var exp2 = new Date(start); exp2.setFullYear(exp2.getFullYear() + 1);
+      append_("Members", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, startDate: start.toISOString().slice(0, 10), expiresOn: exp2.toISOString().slice(0, 10), feeCents: fee, feePending: true, createdAt: new Date().toISOString() });
+    }
+    return { ok: true, amount: fee / 100, pixKey: cfg_("pixKey", PIX_KEY) };
+  }
+  if (action === "verifyPin"){
+    if (String(b.pin) !== String(cfg_("pin", DEFAULT_PIN))) throw new Error("PIN incorreto.");
+    var t = token_();
+    CacheService.getScriptCache().put("staff_" + t, "1", 21600); // 6 h
+    return { ok: true, token: t };
+  }
+  if (action === "changePin"){
+    if (!checkToken_(b.token)) throw new Error("Sessão expirada. Entre com o PIN de novo.");
+    if (!/^\d{4,8}$/.test(String(b.newPin))) throw new Error("O PIN tem de 4 a 8 dígitos.");
+    setCfg_("pin", String(b.newPin));
+    return { ok: true };
+  }
+  // --- ações do barbeiro (exigem token) ---
+  if (!checkToken_(b.token)) throw new Error("Sessão expirada. Entre com o PIN de novo.");
+  if (action === "listAppointments"){
+    var list = rows_("Appointments").filter(function(a){ return dateStr_(a.date) >= b.from && dateStr_(a.date) <= b.to; })
+      .sort(function(x, y){ return (x.date + x.time) < (y.date + y.time) ? -1 : 1; });
+    return { ok: true, appointments: list.map(fmtAppt_) };
+  }
+  if (action === "listMembers"){
+    var ms = rows_("Members").map(function(m){
+      var saved = rows_("Appointments").filter(function(a){
+        return onlyDigits_(a.phone) === onlyDigits_(m.phone) && a.status === "concluido";
+      }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
+      return { name: m.name, phone: m.phone, expiresOn: m.expiresOn, isMember: !!(memberFor_(m.phone) && memberFor_(m.phone).active), feePending: String(m.feePending).toLowerCase().match(/true|sim|1/) ? true : false, savedThisYear: saved };
+    });
+    return { ok: true, members: ms };
+  }
+  if (action === "listBlocks"){
+    return { ok: true, blocks: rows_("Blocks").filter(function(x){ return x.date >= b.from && x.date <= b.to; }).map(function(x){ return { id: x.id, date: x.date, start: x.start, end: x.end, reason: x.reason }; }) };
+  }
+  if (action === "createBlock"){
+    if (!b.reason) throw new Error("Bloquear exige um motivo.");
+    var clash = rows_("Appointments").some(function(a){
+      return a.date === b.date && (a.status === "agendado" || a.status === "concluido") &&
+        overlaps_(a.time, Number(a.minutes) || 30, b.start, toMin_(b.end) - toMin_(b.start));
+    });
+    if (clash) throw new Error("Já existe um agendamento nesse intervalo.");
+    append_("Blocks", { id: Utilities.getUuid(), date: b.date, start: b.start, end: b.end, reason: b.reason, createdAt: new Date().toISOString() });
+    return { ok: true };
+  }
+  if (action === "deleteBlock"){
+    var bl = rows_("Blocks").filter(function(x){ return String(x.id) === String(b.id); });
+    if (bl.length) ss_().getSheetByName("Blocks").deleteRow(bl[0]._row);
+    return { ok: true };
+  }
+  if (action === "setStatus"){
+    var ap = findAppt_(b.id); if (!ap) throw new Error("Agendamento não encontrado.");
+    updateRow_("Appointments", ap._row, { status: b.status });
+    return { ok: true };
+  }
+  if (action === "setPayment"){
+    var ap2 = findAppt_(b.id); if (!ap2) throw new Error("Agendamento não encontrado.");
+    updateRow_("Appointments", ap2._row, { paid: !!b.paid, paymentMethod: b.method || "" });
+    return { ok: true };
+  }
+  if (action === "confirmMemberPayment") return renewMember_(b.phone);
+  // --- operações de barbeiro que só existiam no app Muse (v5) ---
+  if (action === "updateAppointment"){
+    var ua = findAppt_(b.id); if (!ua) throw new Error("Agendamento não encontrado.");
+    var newPhone = b.phone !== undefined ? onlyDigits_(b.phone) : onlyDigits_(ua.phone);
+    var newName = b.name !== undefined ? b.name : ua.name;
+    var newDate = b.date || dateStr_(ua.date);
+    var newTime = b.time || String(ua.time);
+    var newServices = b.services || JSON.parse(ua.services || "[]");
+    var um = memberFor_(newPhone);
+    var pp = priceComanda_(newServices, !!(um && um.active), newDate);
+    if (!slotFree_(newDate, newTime, pp.minutes, b.id)) return { ok: true, conflict: true };
+    var patch = { phone: newPhone, name: newName, date: newDate, time: newTime,
+      services: JSON.stringify(pp.services), total: pp.total, full: pp.full, minutes: pp.minutes };
+    if (b.reminderMinutes !== undefined) patch.reminderMinutes = b.reminderMinutes === null ? "" : b.reminderMinutes;
+    updateRow_("Appointments", ua._row, patch);
+    return { ok: true };
+  }
+  if (action === "deleteAppointment"){
+    var da = findAppt_(b.id); if (!da) throw new Error("Agendamento não encontrado.");
+    ss_().getSheetByName("Appointments").deleteRow(da._row);
+    return { ok: true };
+  }
+  if (action === "updateClient"){
+    var oldPhone = onlyDigits_(b.phone);
+    var cl = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === oldPhone; });
+    if (!cl.length) throw new Error("Cliente não encontrado.");
+    var newP = b.newPhone !== undefined ? onlyDigits_(b.newPhone) : oldPhone;
+    var newN = b.name !== undefined ? b.name : cl[0].name;
+    updateRow_("Clients", cl[0]._row, { phone: newP, name: newN });
+    rows_("Appointments").forEach(function(a){ if (onlyDigits_(a.phone) === oldPhone) updateRow_("Appointments", a._row, { phone: newP, name: newN }); });
+    rows_("Members").forEach(function(m){ if (onlyDigits_(m.phone) === oldPhone) updateRow_("Members", m._row, { phone: newP, name: newN }); });
+    return { ok: true };
+  }
+  if (action === "updateMember"){
+    var umem = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(b.phone); });
+    if (!umem.length) throw new Error("Sócio não encontrado.");
+    var mNewPhone = b.newPhone !== undefined ? onlyDigits_(b.newPhone) : onlyDigits_(b.phone);
+    var mNewName = b.name !== undefined ? b.name : umem[0].name;
+    var mp = { phone: mNewPhone, name: mNewName };
+    if (b.startDate){ mp.startDate = b.startDate; var exd = new Date(b.startDate + "T12:00:00"); exd.setFullYear(exd.getFullYear() + 1); mp.expiresOn = exd.toISOString().slice(0, 10); }
+    if (b.feePending !== undefined) mp.feePending = !!b.feePending;
+    updateRow_("Members", umem[0]._row, mp);
+    if (mNewPhone !== onlyDigits_(b.phone)){
+      rows_("Clients").forEach(function(c){ if (onlyDigits_(c.phone) === onlyDigits_(b.phone)) updateRow_("Clients", c._row, { phone: mNewPhone, name: mNewName }); });
+      rows_("Appointments").forEach(function(a){ if (onlyDigits_(a.phone) === onlyDigits_(b.phone)) updateRow_("Appointments", a._row, { phone: mNewPhone, name: mNewName }); });
+    }
+    return { ok: true };
+  }
+  if (action === "createMember"){
+    var cmPhone = onlyDigits_(b.phone);
+    if (cmPhone.length < 10) throw new Error("WhatsApp inválido.");
+    if (!b.name) throw new Error("Informe o nome.");
+    var cmCpf = b.cpf ? onlyDigits_(b.cpf) : "";
+    var start = b.startDate || new Date().toISOString().slice(0, 10);
+    var exp = new Date(start + "T12:00:00"); exp.setFullYear(exp.getFullYear() + 1);
+    var exM = memberFor_(cmPhone);
+    var clients2 = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === cmPhone; });
+    if (!clients2.length) append_("Clients", { phone: cmPhone, name: b.name, cpf: cmCpf, createdAt: new Date().toISOString() });
+    if (exM) updateRow_("Members", exM._row, { name: b.name, cpf: cmCpf, startDate: start, expiresOn: exp.toISOString().slice(0, 10), feeCents: feeCents_(), feePending: false });
+    else append_("Members", { phone: cmPhone, name: b.name, cpf: cmCpf, startDate: start, expiresOn: exp.toISOString().slice(0, 10), feeCents: feeCents_(), feePending: false, createdAt: new Date().toISOString() });
+    return { ok: true };
+  }
+  if (action === "renewMember") return renewMember_(b.phone);
+  if (action === "deleteMember"){
+    var dm = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(b.phone); });
+    if (!dm.length) throw new Error("Sócio não encontrado.");
+    ss_().getSheetByName("Members").deleteRow(dm[0]._row);
+    return { ok: true };
+  }
+  if (action === "markReminderSent"){
+    var ra = findAppt_(b.id); if (!ra) throw new Error("Agendamento não encontrado.");
+    updateRow_("Appointments", ra._row, { reminderSent: !!b.sent });
+    return { ok: true };
+  }
+  if (action === "listClients"){
+    return { ok: true, clients: rows_("Clients").map(function(c){ var mm2 = memberFor_(c.phone); return { name: c.name, phone: String(c.phone || ""), cpf: c.cpf || "", isMember: !!(mm2 && mm2.active) }; }) };
+  }
+  if (action === "getShopSettings"){
+    return { ok: true, pixKey: cfg_("pixKey", PIX_KEY), pixReceiver: cfg_("pixReceiver", ""), pixCity: cfg_("pixCity", ""), prices: prices_(), fee: feeCents_() / 100, feeCents: feeCents_(), earlyRenewal: earlyCents_() / 100 };
+  }
+  if (action === "updateShopSettings"){
+    if (b.pixKey !== undefined) setCfg_("pixKey", String(b.pixKey));
+    if (b.feeCents !== undefined) setCfg_("feeCents", Number(b.feeCents));
+    if (b.fee !== undefined) setCfg_("feeCents", Math.round(Number(b.fee) * 100));
+    if (b.pixReceiver !== undefined) setCfg_("pixReceiver", String(b.pixReceiver));
+    if (b.pixCity !== undefined) setCfg_("pixCity", String(b.pixCity));
+    if (b.prices !== undefined) setCfg_("prices", JSON.stringify(b.prices));
+    return { ok: true };
+  }
+  throw new Error("Ação desconhecida: " + action);
+}
+function fmtAppt_(a){
+  return { id: a.id, date: dateStr_(a.date), time: String(a.time), minutes: Number(a.minutes) || 30, phone: String(a.phone || ""), name: a.name,
+    services: JSON.parse(a.services || "[]"), total: Number(a.total), full: Number(a.full),
+    status: a.status, paid: String(a.paid).toLowerCase().match(/true|sim|1/) ? true : false,
+    reminderMinutes: a.reminderMinutes ? Number(a.reminderMinutes) : null, reminderSent: !!a.reminderSent };
+}
+function findAppt_(id){
+  var f = rows_("Appointments").filter(function(a){ return String(a.id) === String(id); });
+  return f.length ? f[0] : null;
+}
+function slotFree_(date, time, minutes, ignoreId){
+  var busy = rows_("Appointments").some(function(a){
+    return dateStr_(a.date) === date && String(a.id) !== String(ignoreId || "") && (a.status === "agendado" || a.status === "concluido") &&
+      overlaps_(time, minutes, a.time, Number(a.minutes) || 30);
+  });
+  if (busy) return false;
+  return !rows_("Blocks").some(function(x){
+    return dateStr_(x.date) === date && overlaps_(time, minutes, x.start, toMin_(x.end) - toMin_(x.start));
+  });
+}
+function myAppt_(b, patch){
+  var a = findAppt_(b.id);
+  if (!a || onlyDigits_(a.phone) !== onlyDigits_(b.phone)) throw new Error("Agendamento não encontrado.");
+  updateRow_("Appointments", a._row, patch);
+  return { ok: true };
+}
+/* Confirma o Pix da anuidade (ou renova um sócio já pago): estende a
+   validade por 1 ano a partir do vencimento atual quando ainda está
+   vigente, ou a partir de hoje quando já venceu. Usado por
+   confirmMemberPayment e por renewMember. */
+function renewMember_(phone){
+  var mem = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(phone); });
+  if (!mem.length) throw new Error("Sócio não encontrado.");
+  var mm = mem[0], fee = Number(mm.feeCents) || feeCents_();
+  var startD = mm.expiresOn && new Date(mm.expiresOn + "T12:00:00") > new Date() ? new Date(mm.startDate + "T12:00:00") : new Date();
+  var expD = new Date(mm.expiresOn + "T12:00:00");
+  if (expD > new Date()) expD.setFullYear(expD.getFullYear() + 1); else { expD = new Date(); expD.setFullYear(expD.getFullYear() + 1); }
+  updateRow_("Members", mm._row, { feePending: false, feeCents: fee, startDate: startD.toISOString().slice(0, 10), expiresOn: expD.toISOString().slice(0, 10) });
+  return { ok: true };
+}
+function createAppointment_(b){
+  var phone = onlyDigits_(b.phone);
+  if (phone.length < 10) throw new Error("WhatsApp inválido.");
+  if (!b.name) throw new Error("Informe o nome.");
+  var services = b.services || [];
+  if (!services.length) throw new Error("Escolha ao menos um serviço.");
+  var m = memberFor_(phone);
+  var p = priceComanda_(services, !!(m && m.active), b.date);
+  var endMin = toMin_(b.time) + p.minutes;
+  if (endMin > 21 * 60) throw new Error("O serviço terminaria depois das 21h. Escolha um horário mais cedo.");
+  if (!slotFree_(b.date, b.time, p.minutes, null)) return { ok: true, conflict: true };
+  var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === phone; });
+  if (!clients.length) append_("Clients", { phone: phone, name: b.name, cpf: "", createdAt: new Date().toISOString() });
+  var id = Utilities.getUuid();
+  append_("Appointments", { id: id, date: b.date, time: b.time, minutes: p.minutes, phone: phone, name: b.name,
+    services: JSON.stringify(p.services), total: p.total, full: p.full, status: "agendado", paid: false,
+    paymentMethod: "", reminderMinutes: b.reminderMinutes || "", reminderSent: false, createdAt: new Date().toISOString() });
+  return { ok: true, id: id, total: p.total, full: p.full, saving: p.saving, services: p.services, minutes: p.minutes };
+}
+
+/** Rode uma vez (▶ no editor) para criar as abas e o sócio + agendamento de exemplo.
+ *  Vanclécio Sena — WhatsApp (84) 99967-7966 — Sócio desde 2026-12-16 —
+ *  agendado ter 22 dez 2026, 10h, combo + sobrancelha, R$ 60.
+ *  O CPF dele NÃO está no arquivo — está como pendente, para preencher.
+ *  Não rode duas vezes sem apagar as abas antes, para não duplicar. */
+function seedData(){
+  ensureConfig_();
+  sheet_("Clients", HEADERS.Clients);
+  sheet_("Members", HEADERS.Members);
+  sheet_("Appointments", HEADERS.Appointments);
+  sheet_("Blocks", HEADERS.Blocks);
+  append_("Clients", { phone: "84999677966", name: "Vanclécio Sena", cpf: "", createdAt: new Date().toISOString() });
+  append_("Members", { phone: "84999677966", name: "Vanclécio Sena", cpf: "", startDate: "2026-12-16", expiresOn: "2027-12-16", feeCents: 19900, feePending: false, createdAt: new Date().toISOString() });
+  append_("Appointments", { id: Utilities.getUuid(), date: "2026-12-22", time: "10:00", minutes: 90, phone: "84999677966", name: "Vanclécio Sena", services: JSON.stringify(["combo", "sobrancelha"]), total: 60, full: 120, status: "agendado", paid: false, paymentMethod: "", reminderMinutes: 30, reminderSent: false, createdAt: new Date().toISOString() });
+  Logger.log("Seed criado: Vanclécio Sena, sócio desde 2026-12-16, agendado 22/12/2026 10h combo+sobrancelha R$ 60.");
+}
