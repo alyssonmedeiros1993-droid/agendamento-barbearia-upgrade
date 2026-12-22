@@ -488,3 +488,24 @@
 @keyframes booking-spin{to{transform:rotate(360deg)}}
 .booking-overlay-title{font-size:19px;font-weight:700;margin:0 0 8px}
 .booking-overlay-sub{font-size:15px;color:#fff;margin:0}
+
+/* ---------- Cliente VIP do mês ----------
+   Só o banner novo. Nada acima foi alterado. */
+.vip-banner {
+  margin: 1.25rem 0 0; padding: 1rem 1.1rem 1.1rem; text-align: center;
+  background: linear-gradient(135deg, #241f08 0%, var(--gold-soft) 55%, #2a230c 100%);
+  border: 1px solid rgba(201,163,92,.65); border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgba(0,0,0,.4);
+}
+.vip-title {
+  margin: 0; font-family: "Archivo", system-ui, sans-serif;
+  font-size: .85rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--accent-strong);
+}
+.vip-name {
+  margin: .35rem 0 0; font-family: "Archivo", system-ui, sans-serif;
+  font-size: clamp(1.6rem, 7vw, 2.1rem); font-weight: 800; line-height: 1.15; letter-spacing: -.01em;
+  background: linear-gradient(168deg, #f8e7bc 0%, #e6c98c 34%, #c9a35c 62%, #a37c38 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.vip-sub { margin: .3rem 0 0; font-size: .9rem; color: var(--dim); }

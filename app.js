@@ -528,8 +528,27 @@ $("whats-link").href = "https://wa.me/" + CONFIG.WHATSAPP + "?text=" + encodeURI
   "Olá, Barbearia Upgrade! Quero agendar um horário."
 );
 
+/* ---------- Cliente VIP do mês (banner no topo da página) ---------- */
+/* Ação pública getVipOfMonth (backend v7). Na v6 ela ainda não existe, por
+   isso a chamada é defensiva: qualquer erro, ou nome vazio, só deixa o
+   banner escondido — nada quebra e o resto da página não espera por ela.
+   O backend devolve SÓ {name, total}; o banner mostra SOMENTE o nome. */
+async function loadVipOfMonth(){
+  if (!apiConfigured()) return;
+  try {
+    const r = await api("getVipOfMonth", {});
+    const name = r && typeof r.name === "string" ? r.name.trim() : "";
+    if (!name) return;
+    const banner = $("vip-banner");
+    if (!banner) return;
+    $("vip-name").textContent = name; // textContent: o nome nunca vira HTML
+    banner.classList.remove("hidden");
+  } catch (e){ /* sem VIP neste mês ou backend ainda sem a ação: fica escondido */ }
+}
+
 /* ---------- início ---------- */
 (function init(){
   if (!apiConfigured()) $("noApi").classList.remove("hidden");
   renderServices(); renderDays(); renderTimes(); updateSummary();
+  loadVipOfMonth(); // fire-and-forget: não bloqueia o resto da página
 })();

@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261222c" />
+    <link rel="stylesheet" href="styles.css?v=20261222d" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -76,6 +76,12 @@
         Esta página ainda não foi ligada ao servidor de agendamentos. Não faça uma reserva por aqui agora — o agendamento não seria salvo. Fale com a barbearia pelo WhatsApp (84) 99641-7118.
       </div>
       <div id="apiError" class="alert err hidden"></div>
+
+      <aside id="vip-banner" class="vip-banner hidden" aria-live="polite">
+        <p class="vip-title">👑 Cliente VIP do mês</p>
+        <p class="vip-name" id="vip-name"></p>
+        <p class="vip-sub">quem mais investiu em cuidado este mês</p>
+      </aside>
 
       <section id="agendar" aria-labelledby="agendar-title">
         <div class="section-head">
@@ -294,6 +300,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261222c"></script>
+    <script src="app.js?v=20261222d"></script>
   </body>
 </html>
