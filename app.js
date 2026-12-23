@@ -87,7 +87,7 @@ function overlaps(aStart, aMin, bStart, bMin){
 }
 function timeLabel(hhmm){ const [h, m] = hhmm.split(":").map(Number); return h + "h" + (m === 0 ? "" : String(m).padStart(2, "0")); }
 /* Exporta as regras para testes (node) sem tocar na página. */
-if (typeof module !== "undefined") module.exports = { priceComanda, normalizeServices, overlaps, isSegTer, PRICES };
+if (typeof module !== "undefined") module.exports = { priceComanda, normalizeServices, overlaps, isSegTer, validateReschedule, PRICES };
 
 /* ---------- estado ---------- */
 const state = {
@@ -104,14 +104,28 @@ const apiConfigured = () => !!CONFIG.API_URL;
 /* ---------- chamadas ao backend (Apps Script) ---------- */
 async function api(action, payload = {}){
   if (!apiConfigured()) throw new Error("API não configurada");
-  const res = await fetch(CONFIG.API_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" }, // evita preflight CORS
-    body: JSON.stringify({ action, ...payload }),
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || "Erro no servidor");
-  return data;
+  /* Timeout de 20 s (M9): sem ele, uma rede travada deixava o overlay
+     "Agendando seu horário…" preso para sempre e os botões travados.
+     O AbortController interrompe o fetch e o erro cai no catch de quem
+     chamou, que restaura os botões e mostra o erro. */
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(CONFIG.API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" }, // evita preflight CORS
+      body: JSON.stringify({ action, ...payload }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || "Erro no servidor");
+    return data;
+  } catch (e){
+    if (e && e.name === "AbortError") throw new Error("A conexão com o servidor demorou demais (20 s). Tente de novo — nada foi alterado.");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 function showApiError(msg){
   const el = $("apiError"); el.textContent = "Erro: " + msg + " Tente de novo. Se continuar, fale com a barbearia no WhatsApp (84) 99641-7118."; el.classList.remove("hidden");
@@ -149,7 +163,7 @@ function renderServices(){
     if (state.services.has("corte") && state.services.has("barba")){
       note.classList.remove("hidden");
       const table = priceTable(state.isMember, state.date || localToday());
-      note.textContent = `Combo aplicado: corte + barba na mesma comanda vira combo — ${money(table.combo)} (${isSegTer(state.date || localToday()) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}), nunca R$ 30 + R$ 30.`;
+      note.textContent = `Combo aplicado: corte + barba na mesma visita viram combo — ${money(table.combo)} (${isSegTer(state.date || localToday()) && state.isMember ? "seg–ter, sócio" : state.isMember ? "qua–dom, sócio" : "avulso"}).`;
     } else note.classList.add("hidden");
   }
 }
@@ -332,7 +346,12 @@ async function autoIdentify(){
     }
     hideError("err-phone");
     renderServices(); renderTimes(); updateSummary();
-  } catch (e){ showApiError(e.message); }
+  } catch (e){
+    /* Falha na identificação (B7): some a caixa "Conferindo seu número…"
+       e o texto volta ao normal — antes ela ficava presa na tela. */
+    $("identifyBox").classList.add("hidden");
+    showApiError(e.message);
+  }
   state.identifying = false;
 }
 $("phone").addEventListener("input", () => {
@@ -438,6 +457,38 @@ $("btnSuccessNew").addEventListener("click", () => {
 });
 
 /* ---------- meus agendamentos ---------- */
+/* Validação do remarcar (M8): o front não aceita qualquer digitação —
+   o backend também valida, mas o cliente já recebe o erro na hora.
+   Devolve null quando está tudo certo, ou a mensagem de erro. */
+function validateReschedule(dateStr, timeStr, services){
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!dateRe.test(dateStr || "")) return "Data inválida. Use o formato AAAA-MM-DD, por exemplo 2026-12-28.";
+  const parts = dateStr.split("-").map(Number);
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (d.getFullYear() !== parts[0] || d.getMonth() !== parts[1] - 1 || d.getDate() !== parts[2])
+    return "Data inválida — esse dia não existe no calendário.";
+  if (!timeRe.test(timeStr || "")) return "Horário inválido. Use o formato HH:MM, por exemplo 14:30.";
+  const [hh, mm] = timeStr.split(":").map(Number);
+  const startMin = hh * 60 + mm;
+  if (startMin < CONFIG.OPEN_HOUR * 60 || startMin > 20 * 60 + 30)
+    return "Horário fora do funcionamento. A barbearia atende das 9h às 21h e o último horário é 20h30.";
+  if (mm % CONFIG.SLOT_MIN !== 0) return "Os horários são de 30 em 30 minutos (ex.: 14:00 ou 14:30).";
+  const norm = normalizeServices(services || []);
+  let minutes = 0;
+  for (const s of norm) minutes += DURATIONS[s] || 30;
+  if (startMin + minutes > CONFIG.CLOSE_HOUR * 60)
+    return `Esse serviço dura ${minutes} min e terminaria depois das 21h. Escolha um horário mais cedo.`;
+  const today = localToday();
+  if (dateStr < today) return "Essa data já passou. Escolha um dia de hoje em diante.";
+  const now = new Date();
+  if (dateStr === today && startMin <= now.getHours() * 60 + now.getMinutes())
+    return "Esse horário de hoje já passou. Escolha um horário mais tarde ou outro dia.";
+  const max = new Date(); max.setDate(max.getDate() + CONFIG.DAYS_AHEAD - 1); // mesmo limite do seletor de dias
+  const maxIso = `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, "0")}-${String(max.getDate()).padStart(2, "0")}`;
+  if (dateStr > maxIso) return `Só dá para remarcar até ${maxIso.split("-").reverse().join("/")} (14 dias à frente).`;
+  return null;
+}
 function showMine(){
   $("agendar").classList.add("hidden"); $("success").classList.add("hidden");
   $("mine").classList.remove("hidden");
@@ -473,7 +524,9 @@ async function loadMine(){
           if (btn.dataset.act === "reschedule"){
             const d = prompt("Nova data (AAAA-MM-DD):", a.date); if (!d) return;
             const t = prompt("Novo horário (HH:MM):", a.time); if (!t) return;
-            await api("rescheduleMyAppointment", { phone, id: a.id, date: d, time: t });
+            const err = validateReschedule(d.trim(), t.trim(), a.services);
+            if (err){ alert(err); return; }
+            await api("rescheduleMyAppointment", { phone, id: a.id, date: d.trim(), time: t.trim() });
           }
           loadMine();
         } catch (e){ showApiError(e.message); }

@@ -16,6 +16,23 @@
  *   Caixa        id | date | kind | appointmentId | phone | name | amount | method | note | createdAt
  *                kind: "abertura" | "recebimento" | "fechamento" (v7)
  *
+ * v8 (22/12/2026, auditoria 22/12): A1 confirmar Pix idempotente (duplo
+ * clique = 1 ano só; ciclo conta da confirmação se pendente, do vencimento
+ * vigente se renovação de sócio ativo); A2 pedido de sócio NÃO concede ciclo
+ * (pendente sem expiresOn); A3 createMember recusa telefone já sócio; A4
+ * renovação antecipada R$ 159 só para sócio ATIVO e só 60 dias corridos;
+ * A5 updateMember edita expiresOn direto e editar startDate não reescreve o
+ * vencimento; M1 remarcar comanda paga move o recebimento; M2 cancelar
+ * comanda paga remove o recebimento e setPayment recusa dia fechado; M3
+ * savedThisYear só ano corrente, só concluído E pago; M4 datas de sócio no
+ * fuso da planilha; M5 serviço desconhecido é erro; M6 resumo do dia soma
+ * só UMA abertura (a vigente); M7 apagar recebimento desfaz o pagamento;
+ * B1 upsert de recebimento sem duplicata; B2 identifyClient devolve sócio
+ * mesmo sem linha em Clients; B3 nada antes das 9h; B10 reopenCaixa exige
+ * caixa aberto, getCaixaDay valida a data, combo absorve corte/barba,
+ * changePin invalida tokens antigos, renewMember_ tolera startDate vazio.
+ * M10 (PIN 1234): encerrado por decisão do dono 22/12 — nada muda no PIN.
+ *
  * Segurança: o PIN do barbeiro é conferido AQUI (verifyPin gera um token
  * de sessão). Nunca confie no PIN conferido só no navegador.
  * Preços: o servidor recalcula o preço de cada comanda — o valor que vem
@@ -124,17 +141,38 @@ function toMin_(s){ var p = String(s).split(":"); return Number(p[0]) * 60 + Num
 function overlaps_(aStart, aMin, bStart, bMin){ return toMin_(aStart) < toMin_(bStart) + bMin && toMin_(bStart) < toMin_(aStart) + aMin; }
 function normalizeServices_(services){
   var s = services.slice();
+  // Sem duplicata: ["corte","corte"] não é dois cortes.
+  s = s.filter(function(x, i){ return s.indexOf(x) === i; });
+  /* v8 (B10): "combo" já inclui corte+barba — ["combo","barba"] (ou
+     ["combo","corte"]) cobraria a barba duas vezes. Escolha: fica só o
+     combo; a barba avulsa some da comanda. */
+  if (s.indexOf("combo") >= 0){
+    s = s.filter(function(x){ return x !== "corte" && x !== "barba"; });
+    if (s.indexOf("combo") < 0) s.push("combo");
+    return s;
+  }
   if (s.indexOf("corte") >= 0 && s.indexOf("barba") >= 0){
     s = s.filter(function(x){ return x !== "corte" && x !== "barba"; }); s.push("combo");
   }
   return s;
 }
 function priceComanda_(services, isMember, dateStr){
+  if (!Array.isArray(services)) throw new Error("Serviços inválidos.");
   var P = prices_();
   var table = !isMember ? P.avulso : (isSegTer_(dateStr) ? P.socioSegTer : P.socioQuaDom);
   var norm = normalizeServices_(services), total = 0, full = 0, minutes = 0;
-  norm.forEach(function(s){ total += table[s]; full += P.avulso[s]; minutes += DURATIONS[s]; });
+  /* v8 (M5): serviço desconhecido é ERRO, nunca NaN. Antes, um nome
+     errado somava undefined e o total virava NaN sem ninguém perceber. */
+  norm.forEach(function(s){
+    if (table[s] === undefined || P.avulso[s] === undefined || DURATIONS[s] === undefined) throw new Error("Serviço desconhecido: " + s);
+    total += table[s]; full += P.avulso[s]; minutes += DURATIONS[s];
+  });
   return { services: norm, total: total, full: full, saving: full - total, minutes: minutes };
+}
+/* v8 (B3): nada antes das 9h — nem criar, nem remarcar, nem editar. */
+function assertOpenHour_(time){
+  if (!/^\d{1,2}:\d{2}$/.test(String(time || ""))) throw new Error("Horário inválido.");
+  if (toMin_(time) < 9 * 60) throw new Error("A barbearia abre às 9h. Escolha um horário a partir das 9h.");
 }
 function memberFor_(phone){
   var all = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(phone); });
@@ -142,7 +180,7 @@ function memberFor_(phone){
   var m = all[0];
   var today = new Date(); today.setHours(0, 0, 0, 0);
   var exp = m.expiresOn ? new Date(dateStr_(m.expiresOn) + "T12:00:00") : null;
-  m.active = !!exp && exp >= today && !String(m.feePending).toLowerCase().match(/true|sim|1/);
+  m.active = !!exp && exp >= today && feePaid_(m);
   m.expired = !!exp && exp < today;
   return m;
 }
@@ -157,15 +195,61 @@ function daysLeft_(expiresOn){
   exp.setHours(0, 0, 0, 0);
   return Math.round((exp - today) / 86400000);
 }
-function token_(){ return "tok_" + Utilities.getUuid().replace(/-/g, ""); }
+/* v8 (M4): datas de sócio no fuso da planilha, nunca toISOString (UTC).
+   Um pedido feito às 22h em Assu não pode virar o dia seguinte. */
+function sheetTz_(){ return ss_().getSpreadsheetTimeZone() || "America/Sao_Paulo"; }
+function todayStr_(){ return Utilities.formatDate(new Date(), sheetTz_(), "yyyy-MM-dd"); }
+function fmtDate_(d){ return Utilities.formatDate(d, sheetTz_(), "yyyy-MM-dd"); }
+function currentYear_(){ return Utilities.formatDate(new Date(), sheetTz_(), "yyyy"); }
+function addYears_(dateStr, n){
+  var d = new Date(dateStr + "T12:00:00");
+  d.setFullYear(d.getFullYear() + n);
+  return fmtDate_(d);
+}
+/* Valida "AAAA-MM-DD" de verdade (mês 01-12, dia existente no mês). */
+function validDateStr_(s){
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ""))) return false;
+  var p = String(s).split("-");
+  var d = new Date(s + "T12:00:00");
+  return !isNaN(d) && d.getFullYear() === Number(p[0]) && d.getMonth() + 1 === Number(p[1]) && d.getDate() === Number(p[2]);
+}
+/* Valida "AAAA-MM" de verdade (mês 01-12). */
+function validMonthStr_(s){
+  if (!/^\d{4}-\d{2}$/.test(String(s || ""))) return false;
+  var mm = Number(String(s).split("-")[1]);
+  return mm >= 1 && mm <= 12;
+}
+function feePaid_(m){ return !String(m.feePending).toLowerCase().match(/true|sim|1/); }
+/* v8 (M3): economia SÓ do ano corrente (calendário, fuso da planilha) e SÓ
+   de comandas concluídas E pagas. Antes somava o histórico vitalício e
+   comandas não pagas — o aviso de renovação do ex-sócio mostrava um
+   número vitalício como se fosse "no último ano". */
+function savedThisYear_(phone){
+  var year = currentYear_();
+  return rows_("Appointments").filter(function(a){
+    return onlyDigits_(a.phone) === onlyDigits_(phone) && a.status === "concluido" &&
+      String(a.paid).toLowerCase().match(/true|sim|1/) &&
+      String(dateStr_(a.date)).slice(0, 4) === year;
+  }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
+}
+/* v8 (B10): tokens carregam a geração (epoch) da Config. Trocar o PIN
+   (changePin) avança a geração e invalida TODOS os tokens antigos — uma
+   sessão aberta não sobrevive à troca. Tokens da v7 (sem geração) são
+   recusados: depois do deploy da v8 é preciso entrar com o PIN de novo. */
+function tokenEpoch_(){ return String(cfg_("tokenEpoch", "0")); }
+function token_(){ return "tok_" + tokenEpoch_() + "_" + Utilities.getUuid().replace(/-/g, ""); }
 function checkToken_(t){
+  if (!t) return false;
+  var parts = String(t).split("_");
+  if (parts.length < 3 || parts[0] !== "tok") return false;
+  if (parts[1] !== tokenEpoch_()) return false;
   var cache = CacheService.getScriptCache();
-  return t && cache.get("staff_" + t) === "1";
+  return cache.get("staff_" + t) === "1";
 }
 
 // ---------- entrada HTTP ----------
 function doGet(e){
-  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 7 });
+  return json_({ ok: true, service: "Barbearia Upgrade — agendamento", version: 8 });
 }
 function doPost(e){
   try {
@@ -192,15 +276,14 @@ function route_(b){
     var phone = onlyDigits_(b.phone);
     var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === phone; });
     var m = memberFor_(phone);
-    /* Quanto o sócio já economizou: soma de (full - total) dos
-       agendamentos concluídos dele. Só agendamento concluído conta. */
-    var saved = 0;
-    if (m){
-      saved = rows_("Appointments").filter(function(a){
-        return onlyDigits_(a.phone) === phone && a.status === "concluido";
-      }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
-    }
-    return { ok: true, clients: clients.map(function(c){ return { name: c.name, phone: c.phone, isMember: !!(m && m.active), memberSince: m ? m.startDate : null, expiresOn: m ? dateStr_(m.expiresOn) : null, daysLeft: m ? daysLeft_(m.expiresOn) : null, saved: saved }; }) };
+    /* v8 (M3): economia do ano corrente, só concluído E pago. */
+    var saved = m ? savedThisYear_(phone) : 0;
+    var memberInfo = function(c){ return { name: c.name, phone: c.phone, isMember: !!(m && m.active), memberSince: m ? m.startDate : null, expiresOn: m ? dateStr_(m.expiresOn) : null, daysLeft: m ? daysLeft_(m.expiresOn) : null, saved: saved }; };
+    var list = clients.map(memberInfo);
+    /* v8 (B2): telefone sócio sem linha em Clients não some — devolve a
+       informação de sócio/economia com o nome que está em Members. */
+    if (!list.length && m) list.push(memberInfo({ name: m.name, phone: m.phone }));
+    return { ok: true, clients: list };
   }
   if (action === "listAvailability"){
     var occ = rows_("Appointments").filter(function(a){
@@ -222,9 +305,12 @@ function route_(b){
   if (action === "rescheduleMyAppointment"){
     var a = findAppt_(b.id);
     if (!a || onlyDigits_(a.phone) !== onlyDigits_(b.phone)) throw new Error("Agendamento não encontrado.");
+    assertOpenHour_(b.time);
     var m2 = memberFor_(a.phone);
     var p = priceComanda_(JSON.parse(a.services), !!(m2 && m2.active), b.date);
     if (!slotFree_(b.date, b.time, p.minutes, b.id)) return { ok: true, conflict: true };
+    /* v8 (M1): comanda paga remarcada move o recebimento para a nova data. */
+    moveRecebimentoSePago_(a, b.date, p.total);
     updateRow_("Appointments", a._row, { date: b.date, time: b.time, minutes: p.minutes, total: p.total, full: p.full });
     return { ok: true };
   }
@@ -233,16 +319,23 @@ function route_(b){
     if (cpf.length !== 11) throw new Error("CPF inválido.");
     var ex = memberFor_(b.phone);
     var fee = feeCents_(), early = false;
-    if (ex && !ex.expired){
-      var exp = new Date(ex.expiresOn + "T12:00:00"), now = new Date();
-      if ((exp - now) / 86400000 <= 60){ fee = earlyCents_(); early = true; } // renovação antecipada (60 dias): 20% off
+    /* v8 (A4): renovação antecipada R$ 159 só para sócio ATIVO (vigente E
+       pago) e só nos 60 dias corridos antes do vencimento — o mesmo
+       critério de daysLeft_ que listMembers usa, para não discordar na
+       borda. Sócio vencido, pendente ou fora da janela paga R$ 199. */
+    if (ex && ex.active){
+      var dl = daysLeft_(ex.expiresOn);
+      if (dl !== null && dl >= 0 && dl <= 60){ fee = earlyCents_(); early = true; }
     }
     var clients = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === onlyDigits_(b.phone); });
     if (!clients.length) append_("Clients", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, createdAt: new Date().toISOString() });
     if (ex) updateRow_("Members", ex._row, { feePending: true, feeCents: fee });
     else {
-      var start = new Date(); var exp2 = new Date(start); exp2.setFullYear(exp2.getFullYear() + 1);
-      append_("Members", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, startDate: start.toISOString().slice(0, 10), expiresOn: exp2.toISOString().slice(0, 10), feeCents: fee, feePending: true, createdAt: new Date().toISOString() });
+      /* v8 (A2): o pedido NÃO concede ciclo — pendente nasce SEM vencimento
+         (expiresOn vazio) e sem início de ciclo. O ciclo de 1 ano só é
+         definido na confirmação do Pix (renewMember_, A1). Pendente sem
+         vencimento aparece como "Aguardando Pix", sem data e sem contagem. */
+      append_("Members", { phone: onlyDigits_(b.phone), name: b.name, cpf: cpf, startDate: "", expiresOn: "", feeCents: fee, feePending: true, createdAt: new Date().toISOString() });
     }
     return { ok: true, amount: fee / 100, earlyRenewal: early, pixKey: cfg_("pixKey", PIX_KEY) };
   }
@@ -256,12 +349,15 @@ function route_(b){
     if (!checkToken_(b.token)) throw new Error("Sessão expirada. Entre com o PIN de novo.");
     if (!/^\d{4,8}$/.test(String(b.newPin))) throw new Error("O PIN tem de 4 a 8 dígitos.");
     setCfg_("pin", String(b.newPin));
+    /* v8 (B10): trocar o PIN invalida os tokens antigos (todas as sessões
+       abertas, inclusive a atual — entre de novo com o PIN novo). */
+    setCfg_("tokenEpoch", String(Number(tokenEpoch_()) + 1));
     return { ok: true };
   }
   // --- ação pública do Caixa (v7): NÃO exige token e NUNCA devolve telefone ---
   if (action === "getVipOfMonth"){
     var vMonth = b.month ? String(b.month).slice(0, 7) : currentMonth_();
-    if (!/^\d{4}-\d{2}$/.test(vMonth)) throw new Error("Informe o mês (AAAA-MM).");
+    if (!validMonthStr_(vMonth)) throw new Error("Informe o mês (AAAA-MM).");
     var top = caixaTopSpenders_(vMonth);
     if (!top.length) return { ok: true, month: vMonth, name: null, total: 0 };
     return { ok: true, month: vMonth, name: top[0].name, total: top[0].total };
@@ -275,9 +371,9 @@ function route_(b){
   }
   if (action === "listMembers"){
     var ms = rows_("Members").map(function(m){
-      var saved = rows_("Appointments").filter(function(a){
-        return onlyDigits_(a.phone) === onlyDigits_(m.phone) && a.status === "concluido";
-      }).reduce(function(s, a){ return s + (Number(a.full) - Number(a.total)); }, 0);
+      /* v8 (M3): "economizou esse ano" soma só o ano corrente, só
+         concluído E pago — nunca o histórico vitalício. */
+      var saved = savedThisYear_(m.phone);
       var dl = daysLeft_(m.expiresOn);
       var isActive = !!(memberFor_(m.phone) && memberFor_(m.phone).active);
       /* Renovação antecipada (20% off, R$ 159) só para sócio ativo e só
@@ -308,17 +404,23 @@ function route_(b){
   if (action === "setStatus"){
     var ap = findAppt_(b.id); if (!ap) throw new Error("Agendamento não encontrado.");
     updateRow_("Appointments", ap._row, { status: b.status });
+    /* v8 (M2): cancelar comanda paga remove o recebimento do caixa e
+       desfaz o pagamento — pago sem recebimento não existe. */
+    if (b.status === "cancelado") cancelPaidAppt_(ap);
     return { ok: true };
   }
   if (action === "setPayment"){
     var ap2 = findAppt_(b.id); if (!ap2) throw new Error("Agendamento não encontrado.");
+    /* v8 (M2): não recebe em dia já fechado — o fechamento congela o total
+       do dia. Para receber depois do fechamento, reabra o caixa primeiro. */
+    if (b.paid && caixaDaySummary_(dateStr_(ap2.date)).fechado) throw new Error("Caixa do dia " + dateStr_(ap2.date) + " já fechado. Reabra o caixa para receber.");
     updateRow_("Appointments", ap2._row, { paid: !!b.paid, paymentMethod: b.method || "" });
     // Gancho do Caixa (v7): pago -> cria/atualiza o recebimento; desfeito -> apaga.
     if (b.paid) caixaUpsertRecebimento_(ap2, b.method || ap2.paymentMethod || "");
     else caixaRemoveRecebimento_(ap2.id);
     return { ok: true };
   }
-  if (action === "confirmMemberPayment") return renewMember_(b.phone);
+  if (action === "confirmMemberPayment") return renewMember_(b.phone, "confirm");
   // --- operações de barbeiro que só existiam no app Muse (v5) ---
   if (action === "updateAppointment"){
     var ua = findAppt_(b.id); if (!ua) throw new Error("Agendamento não encontrado.");
@@ -326,6 +428,7 @@ function route_(b){
     var newName = b.name !== undefined ? b.name : ua.name;
     var newDate = b.date || dateStr_(ua.date);
     var newTime = b.time || String(ua.time);
+    assertOpenHour_(newTime);
     var newServices = b.services || JSON.parse(ua.services || "[]");
     var um = memberFor_(newPhone);
     var pp = priceComanda_(newServices, !!(um && um.active), newDate);
@@ -333,10 +436,12 @@ function route_(b){
     var patch = { phone: newPhone, name: newName, date: newDate, time: newTime,
       services: JSON.stringify(pp.services), total: pp.total, full: pp.full, minutes: pp.minutes };
     if (b.reminderMinutes !== undefined) patch.reminderMinutes = b.reminderMinutes === null ? "" : b.reminderMinutes;
+    if (b.paymentMethod !== undefined) patch.paymentMethod = b.paymentMethod;
+    /* v8 (M1): se a comanda já foi paga, o recebimento MOVE para a nova
+       data (e atualiza total/nome/telefone/método). Recusa se o dia de
+       origem ou o dia de destino já estiver fechado. */
+    moveRecebimentoSePago_(ua, newDate, pp.total, newName, newPhone, b.paymentMethod);
     updateRow_("Appointments", ua._row, patch);
-    // Gancho do Caixa (v7): se a comanda já foi paga, o recebimento acompanha o novo total/nome/telefone.
-    var rec = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === String(b.id); });
-    if (rec.length) updateRow_("Caixa", rec[0]._row, { amount: pp.total, name: newName, phone: newPhone });
     return { ok: true };
   }
   if (action === "deleteAppointment"){
@@ -349,7 +454,7 @@ function route_(b){
   // --- Caixa (v7): todas exigem token, exceto getVipOfMonth (pública, acima) ---
   if (action === "openCaixa"){
     var oDate = dateStr_(b.date);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(oDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    if (!validDateStr_(oDate)) throw new Error("Informe a data (AAAA-MM-DD).");
     var initial = Number(b.initialAmount);
     if (isNaN(initial) || initial < 0) throw new Error("Informe o saldo inicial.");
     if (caixaRows_(oDate).some(function(r){ return r.kind === "abertura"; })) throw new Error("Caixa já aberto.");
@@ -366,7 +471,7 @@ function route_(b){
   }
   if (action === "closeCaixa"){
     var cDate = dateStr_(b.date);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    if (!validDateStr_(cDate)) throw new Error("Informe a data (AAAA-MM-DD).");
     var cDay = caixaDaySummary_(cDate);
     if (!cDay.aberto) throw new Error("Caixa não aberto.");
     if (cDay.fechado) throw new Error("Caixa já fechado.");
@@ -377,7 +482,9 @@ function route_(b){
   }
   if (action === "reopenCaixa"){
     var rDate = dateStr_(b.date);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(rDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    if (!validDateStr_(rDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    /* v8 (B10): reabrir exige caixa aberto — sem abertura não há o que reabrir. */
+    if (!caixaDaySummary_(rDate).aberto) throw new Error("Caixa não aberto.");
     var cSh = ss_().getSheetByName("Caixa");
     if (cSh){
       var fech = rows_("Caixa").filter(function(r){ return dateStr_(r.date) === rDate && r.kind === "fechamento"; });
@@ -387,11 +494,14 @@ function route_(b){
     return { ok: true, day: caixaDaySummary_(rDate) };
   }
   if (action === "getCaixaDay"){
-    return { ok: true, day: caixaDaySummary_(b.date) };
+    /* v8 (B10): data validada — antes, data inválida devolvia um resumo vazio sem erro. */
+    var gDate = dateStr_(b.date);
+    if (!validDateStr_(gDate)) throw new Error("Informe a data (AAAA-MM-DD).");
+    return { ok: true, day: caixaDaySummary_(gDate) };
   }
   if (action === "getCaixaMonth"){
     var month = String(b.month || "").slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Informe o mês (AAAA-MM).");
+    if (!validMonthStr_(month)) throw new Error("Informe o mês (AAAA-MM).");
     var byDate = {};
     rows_("Caixa").forEach(function(r){
       var d = dateStr_(r.date);
@@ -409,12 +519,23 @@ function route_(b){
   }
   if (action === "getTopSpenders"){
     var tMonth = String(b.month || "").slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(tMonth)) throw new Error("Informe o mês (AAAA-MM).");
+    if (!validMonthStr_(tMonth)) throw new Error("Informe o mês (AAAA-MM).");
     return { ok: true, month: tMonth, ranking: caixaTopSpenders_(tMonth) };
   }
   if (action === "deleteCaixaEntry"){
     var ce = rows_("Caixa").filter(function(r){ return String(r.id) === String(b.id); });
-    if (ce.length) ss_().getSheetByName("Caixa").deleteRow(ce[0]._row);
+    if (ce.length){
+      /* v8 (M7): apagar um recebimento DESFAZ o pagamento da comanda
+         (paid=false) — o dinheiro some do caixa e a comanda volta a
+         "a receber". Apagar abertura com recebimentos no dia é tratado:
+         o resumo passa a somar só a abertura vigente restante (M6) e os
+         recebimentos continuam visíveis; o saldo não dobra. */
+      if (ce[0].kind === "recebimento" && ce[0].appointmentId){
+        var ceAp = findAppt_(ce[0].appointmentId);
+        if (ceAp) updateRow_("Appointments", ceAp._row, { paid: false, paymentMethod: "" });
+      }
+      ss_().getSheetByName("Caixa").deleteRow(ce[0]._row);
+    }
     return { ok: true };
   }
   if (action === "updateClient"){
@@ -434,7 +555,20 @@ function route_(b){
     var mNewPhone = b.newPhone !== undefined ? onlyDigits_(b.newPhone) : onlyDigits_(b.phone);
     var mNewName = b.name !== undefined ? b.name : umem[0].name;
     var mp = { phone: mNewPhone, name: mNewName };
-    if (b.startDate){ mp.startDate = b.startDate; var exd = new Date(b.startDate + "T12:00:00"); exd.setFullYear(exd.getFullYear() + 1); mp.expiresOn = exd.toISOString().slice(0, 10); }
+    /* v8 (A5): início e vencimento são campos INDEPENDENTES. Editar o
+       início NÃO reescreve o vencimento — antes, trocar o início somava
+       +1 ano e mudava o vencimento sozinho. O vencimento só muda por
+       edição DIRETA de expiresOn (é a liberdade de ajustar que o dono
+       precisa no admin). Datas validadas no formato AAAA-MM-DD; "" limpa
+       o campo (volta a pendente sem ciclo). */
+    if (b.startDate !== undefined){
+      if (b.startDate !== "" && !validDateStr_(b.startDate)) throw new Error("Data de início inválida (use AAAA-MM-DD).");
+      mp.startDate = b.startDate;
+    }
+    if (b.expiresOn !== undefined){
+      if (b.expiresOn !== "" && !validDateStr_(b.expiresOn)) throw new Error("Data de vencimento inválida (use AAAA-MM-DD).");
+      mp.expiresOn = b.expiresOn;
+    }
     if (b.feePending !== undefined) mp.feePending = !!b.feePending;
     updateRow_("Members", umem[0]._row, mp);
     if (mNewPhone !== onlyDigits_(b.phone)){
@@ -447,17 +581,21 @@ function route_(b){
     var cmPhone = onlyDigits_(b.phone);
     if (cmPhone.length < 10) throw new Error("WhatsApp inválido.");
     if (!b.name) throw new Error("Informe o nome.");
-    var cmCpf = b.cpf ? onlyDigits_(b.cpf) : "";
-    var start = b.startDate || new Date().toISOString().slice(0, 10);
-    var exp = new Date(start + "T12:00:00"); exp.setFullYear(exp.getFullYear() + 1);
     var exM = memberFor_(cmPhone);
+    /* v8 (A3): telefone que JÁ é sócio não é recriado — nada de novo ciclo
+       nem de marcar anuidade como paga sem pagamento. Antes, recriar por
+       cima marcava feePending false e zerava o ciclo sem Pix nenhum. */
+    if (exM) throw new Error("Este WhatsApp já é sócio" + (exM.name ? " (" + exM.name + ")" : "") + ". Use a lista de sócios para editar ou confirmar o Pix.");
+    var cmCpf = b.cpf ? onlyDigits_(b.cpf) : "";
+    var start = b.startDate || todayStr_();
+    if (!validDateStr_(start)) throw new Error("Data de início inválida (use AAAA-MM-DD).");
+    var exp = addYears_(start, 1);
     var clients2 = rows_("Clients").filter(function(c){ return onlyDigits_(c.phone) === cmPhone; });
     if (!clients2.length) append_("Clients", { phone: cmPhone, name: b.name, cpf: cmCpf, createdAt: new Date().toISOString() });
-    if (exM) updateRow_("Members", exM._row, { name: b.name, cpf: cmCpf, startDate: start, expiresOn: exp.toISOString().slice(0, 10), feeCents: feeCents_(), feePending: false });
-    else append_("Members", { phone: cmPhone, name: b.name, cpf: cmCpf, startDate: start, expiresOn: exp.toISOString().slice(0, 10), feeCents: feeCents_(), feePending: false, createdAt: new Date().toISOString() });
+    append_("Members", { phone: cmPhone, name: b.name, cpf: cmCpf, startDate: start, expiresOn: exp, feeCents: feeCents_(), feePending: false, createdAt: new Date().toISOString() });
     return { ok: true };
   }
-  if (action === "renewMember") return renewMember_(b.phone);
+  if (action === "renewMember") return renewMember_(b.phone, "renew");
   if (action === "deleteMember"){
     var dm = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(b.phone); });
     if (!dm.length) throw new Error("Sócio não encontrado.");
@@ -510,6 +648,8 @@ function myAppt_(b, patch){
   var a = findAppt_(b.id);
   if (!a || onlyDigits_(a.phone) !== onlyDigits_(b.phone)) throw new Error("Agendamento não encontrado.");
   updateRow_("Appointments", a._row, patch);
+  /* v8 (M2): cancelamento pelo cliente também tira o recebimento do caixa. */
+  if (patch.status === "cancelado") cancelPaidAppt_(a);
   return { ok: true };
 }
 // ---------- Caixa (v7) ----------
@@ -520,11 +660,39 @@ function caixaRows_(date){
    method: se passado, vence o paymentMethod da comanda (o setPayment
    chama com b.method || paymentMethod, porque o objeto appt ainda tem
    o valor antigo quando o gancho roda). */
+/* v8 (M1/M2): move o recebimento de uma comanda paga para outra data
+   (remarcação). Sem recebimento, não faz nada. Recusa se o dia de origem
+   ou o de destino já estiver fechado — o fechamento congela o total do
+   dia. Duplicatas de recebimento, se existirem, são apagadas (B1). */
+function moveRecebimentoSePago_(appt, newDate, newTotal, newName, newPhone, newMethod){
+  var rec = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === String(appt.id); });
+  if (!rec.length) return;
+  var oldDate = dateStr_(appt.date);
+  if (caixaDaySummary_(oldDate).fechado) throw new Error("Caixa do dia " + oldDate + " já fechado. Reabra o caixa para remarcar esta comanda paga.");
+  if (newDate !== oldDate && caixaDaySummary_(newDate).fechado) throw new Error("Caixa do dia " + newDate + " já fechado. Escolha outra data.");
+  var sh = ss_().getSheetByName("Caixa");
+  rec.slice(1).sort(function(a, b){ return b._row - a._row; }).forEach(function(r){ sh.deleteRow(r._row); });
+  var patch = { date: newDate, amount: Number(newTotal) };
+  if (newName !== undefined) patch.name = newName;
+  if (newPhone !== undefined) patch.phone = String(newPhone || "");
+  if (newMethod !== undefined && newMethod !== null && newMethod !== "") patch.method = newMethod;
+  updateRow_("Caixa", rec[0]._row, patch);
+}
+/* v8 (M2): cancelar comanda paga remove o recebimento do caixa e desfaz o
+   pagamento — pago sem recebimento não existe. */
+function cancelPaidAppt_(appt){
+  caixaRemoveRecebimento_(appt.id);
+  if (String(appt.paid).toLowerCase().match(/true|sim|1/)) updateRow_("Appointments", appt._row, { paid: false, paymentMethod: "" });
+}
 function caixaUpsertRecebimento_(appt, method){
   var m = method !== undefined ? method : (appt.paymentMethod || "");
   var id = String(appt.id);
   var ex = rows_("Caixa").filter(function(r){ return r.kind === "recebimento" && String(r.appointmentId) === id; });
   if (ex.length){
+    /* v8 (B1): uma única linha por comanda. Se existirem duplicatas
+       (legado), apaga as extras e atualiza a primeira. */
+    var sh = ss_().getSheetByName("Caixa");
+    ex.slice(1).sort(function(a, b){ return b._row - a._row; }).forEach(function(r){ sh.deleteRow(r._row); });
     updateRow_("Caixa", ex[0]._row, { amount: Number(appt.total), method: m, name: appt.name, phone: String(appt.phone || "") });
     return;
   }
@@ -551,7 +719,10 @@ function caixaDaySummary_(date){
   var abertura = null, fechamento = null, recebimentos = [];
   var saldoInicial = 0;
   caixaRows_(d).forEach(function(r){
-    if (r.kind === "abertura"){ abertura = r; saldoInicial += Number(r.amount) || 0; }
+    /* v8 (M6): soma só UMA abertura — a vigente (a última linha de
+       abertura do dia). Antes somava todas e o saldo dobrava quando
+       havia mais de uma linha de abertura no dia. */
+    if (r.kind === "abertura"){ abertura = r; saldoInicial = Number(r.amount) || 0; }
     else if (r.kind === "fechamento"){ fechamento = r; }
     else if (r.kind === "recebimento"){ recebimentos.push(fmtCaixaRow_(r)); }
   });
@@ -591,18 +762,34 @@ function currentMonth_(){
   var tz = ss_().getSpreadsheetTimeZone() || "America/Sao_Paulo";
   return Utilities.formatDate(new Date(), tz, "yyyy-MM");
 }
-/* Confirma o Pix da anuidade (ou renova um sócio já pago): estende a
-   validade por 1 ano a partir do vencimento atual quando ainda está
-   vigente, ou a partir de hoje quando já venceu. Usado por
-   confirmMemberPayment e por renewMember. */
-function renewMember_(phone){
+/* v8 (A1): confirmar o Pix da anuidade (mode "confirm", ação
+   confirmMemberPayment) ou renovar um sócio pago (mode "renew", ação
+   renewMember). Confirmar é IDEMPOTENTE: se a anuidade já está paga
+   (feePending false), não faz nada — duplo clique soma 1 ano só.
+   O ciclo de 1 ano conta:
+   - da confirmação (hoje -> hoje+1 ano) quando a anuidade estava pendente
+     sem vencimento vigente (pedido novo, A2, ou sócio vencido);
+   - do vencimento vigente (vencimento -> vencimento+1 ano; o início do
+     novo ciclo é o vencimento antigo) quando há ciclo vigente — é o caso
+     da renovação antecipada de sócio ativo e pago.
+   startDate vazio na planilha não quebra (nunca é lido aqui). */
+function renewMember_(phone, mode){
   var mem = rows_("Members").filter(function(m){ return onlyDigits_(m.phone) === onlyDigits_(phone); });
   if (!mem.length) throw new Error("Sócio não encontrado.");
   var mm = mem[0], fee = Number(mm.feeCents) || feeCents_();
-  var startD = mm.expiresOn && new Date(mm.expiresOn + "T12:00:00") > new Date() ? new Date(mm.startDate + "T12:00:00") : new Date();
-  var expD = new Date(mm.expiresOn + "T12:00:00");
-  if (expD > new Date()) expD.setFullYear(expD.getFullYear() + 1); else { expD = new Date(); expD.setFullYear(expD.getFullYear() + 1); }
-  updateRow_("Members", mm._row, { feePending: false, feeCents: fee, startDate: startD.toISOString().slice(0, 10), expiresOn: expD.toISOString().slice(0, 10) });
+  if (mode === "confirm" && feePaid_(mm)) return { ok: true, alreadyConfirmed: true };
+  var expStr = dateStr_(mm.expiresOn);
+  var expD = expStr ? new Date(expStr + "T12:00:00") : null;
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var newStart, newExp;
+  if (expD && !isNaN(expD) && expD >= today){
+    newStart = expStr;
+    newExp = addYears_(expStr, 1);
+  } else {
+    newStart = todayStr_();
+    newExp = addYears_(newStart, 1);
+  }
+  updateRow_("Members", mm._row, { feePending: false, feeCents: fee, startDate: newStart, expiresOn: newExp });
   return { ok: true };
 }
 function createAppointment_(b){
@@ -611,6 +798,7 @@ function createAppointment_(b){
   if (!b.name) throw new Error("Informe o nome.");
   var services = b.services || [];
   if (!services.length) throw new Error("Escolha ao menos um serviço.");
+  assertOpenHour_(b.time); // v8 (B3): nada antes das 9h.
   var m = memberFor_(phone);
   var p = priceComanda_(services, !!(m && m.active), b.date);
   var endMin = toMin_(b.time) + p.minutes;

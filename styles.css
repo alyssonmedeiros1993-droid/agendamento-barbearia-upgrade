@@ -479,7 +479,6 @@
 .pixbox code { font-weight: 800; color: var(--accent-strong); }
 #mineList, #socioResult { margin-top: .9rem; }
 #identifyBox { margin-top: .75rem; }
-#btnIdentify { margin-top: .9rem; }
 
 /* ---------- overlay "Agendando..." (resposta imediata ao confirmar) ---------- */
 .booking-overlay{position:fixed;inset:0;background:rgba(10,10,10,.85);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px}
