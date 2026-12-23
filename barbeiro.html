@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261223e" />
+    <link rel="stylesheet" href="styles.css?v=20261223f" />
   </head>
   <body>
     <header class="wrap site-head">
@@ -191,8 +191,11 @@
         <input id="invName" type="text" placeholder="Nome do investidor" autocomplete="off">
         <label for="invPhone">WhatsApp (com DDD, só números)</label>
         <input id="invPhone" type="tel" inputmode="numeric" placeholder="Ex.: 84999647118" autocomplete="off">
-        <label for="invCpf">CPF (opcional, do contrato)</label>
+        <label for="invCpf">CPF (obrigatório, do contrato)</label>
         <input id="invCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off">
+        <label for="invPixKey">Chave Pix do investidor (obrigatória)</label>
+        <input id="invPixKey" type="text" placeholder="CPF, e-mail, telefone ou chave aleatória" autocomplete="off">
+        <p class="sub">É nessa chave que você devolve tudo a ele: os dividendos de cada trimestre e o capital no fim do prazo, sempre por Pix para ela.</p>
         <label for="invAmount">Valor investido (R$)</label>
         <input id="invAmount" type="number" inputmode="numeric" min="100" step="100" value="500">
         <p class="sub" id="invAmountHint">Múltiplo de R$ 100 · mínimo padrão de R$ 500 · 5 cotas</p>
@@ -278,6 +281,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261223e"></script>
+    <script src="barbeiro.js?v=20261223f"></script>
   </body>
 </html>

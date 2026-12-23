@@ -649,6 +649,7 @@ function invWaLink(phone, name){
 const invState = {
   filter: "apagar", term: 2, settings: null, investors: [], dividends: [],
   totalCaptado: 0, renewPhone: null, renewTerm: 2, returnPhone: null, deletePhone: null,
+  confirmPixPhone: null,
 };
 if ($("invStart") && !$("invStart").value) $("invStart").value = localToday();
 async function loadInvestor(){
@@ -696,8 +697,10 @@ function renderInvestorAlerts(){
   const today = localToday();
   const overdue = invState.dividends.filter(d => !d.paid && String(d.dueDate) < today);
   const expiring = invState.investors.filter(i => i.status === "ativo" && i.endDate && invDaysBetween(today, i.endDate) <= 90);
-  if (!overdue.length && !expiring.length){ el.innerHTML = ""; return; }
-  const items = overdue.map(d => `<li>Dividendo de ${moneyBR(d.amount)} de ${esc(d.name)} venceu em ${fmtDateBR(d.dueDate)} e ainda não foi pago.</li>`).join("")
+  const pending = invState.investors.filter(i => i.status === "aguardando_pix");
+  if (!overdue.length && !expiring.length && !pending.length){ el.innerHTML = ""; return; }
+  const items = pending.map(i => `<li>Pedido de investimento de ${esc(i.name)} (${moneyBR(i.amount)}) aguardando a confirmação do Pix — confirme o recebimento na lista abaixo para ativar.</li>`).join("")
+    + overdue.map(d => `<li>Dividendo de ${moneyBR(d.amount)} de ${esc(d.name)} venceu em ${fmtDateBR(d.dueDate)} e ainda não foi pago.</li>`).join("")
     + expiring.map(i => {
       const days = invDaysBetween(today, i.endDate);
       return `<li>${days < 0
@@ -709,6 +712,7 @@ function renderInvestorAlerts(){
 function investorStatusTag(inv){
   const today = localToday();
   if (inv.status === "encerrado") return { cls: "tag-fechado", label: "Encerrado" };
+  if (inv.status === "aguardando_pix") return { cls: "tag-warn", label: "Aguardando Pix" };
   const days = inv.endDate ? invDaysBetween(today, inv.endDate) : null;
   if (days !== null && days < 0) return { cls: "tag-bad", label: `Prazo vencido há ${Math.abs(days)} ${Math.abs(days) === 1 ? "dia" : "dias"}` };
   if (days !== null && days <= 90) return { cls: "tag-warn", label: `Vence em ${days} ${days === 1 ? "dia" : "dias"}` };
@@ -716,13 +720,15 @@ function investorStatusTag(inv){
 }
 function renderInvestors(){
   const el = $("investorsList"); if (!el) return;
+  const pending = invState.investors.filter(i => i.status === "aguardando_pix");
   const active = invState.investors.filter(i => i.status === "ativo");
   const closed = invState.investors.filter(i => i.status === "encerrado");
   if (!invState.investors.length){
-    el.innerHTML = `<p class="muted">Nenhum investimento cadastrado ainda. Toque em “+ Novo investimento” depois do contrato assinado e do pagamento confirmado.</p>`;
+    el.innerHTML = `<p class="muted">Nenhum investimento cadastrado ainda. O cliente pode se cadastrar sozinho na página pública (simulador + Pix) e você confirma o recebimento aqui, ou toque em “+ Novo investimento” depois do contrato assinado e do pagamento confirmado.</p>`;
     return;
   }
-  el.innerHTML = (active.length ? active.map(investorCardHtml).join("") : "")
+  el.innerHTML = (pending.length ? `<h4 style="margin:2px 0 8px">Aguardando confirmação do Pix</h4>` + pending.map(investorCardHtml).join("") : "")
+    + (active.length ? active.map(investorCardHtml).join("") : "")
     + (closed.length ? `<h4 class="muted" style="margin-top:14px">Encerrados (capital devolvido)</h4>` + closed.map(investorCardHtml).join("") : "");
   wireInvestorCards(el);
 }
@@ -741,12 +747,19 @@ function investorCardHtml(inv){
       <div class="inv-stat"><span>Próximo dividendo</span>${next}</div>
       <div class="inv-stat"><span>Já recebeu</span><b>${moneyBR(inv.dividendsReceived)}</b><small>${inv.dividendsPaid} de ${inv.dividendsTotal} dividendos</small></div>
     </div>
+    ${inv.pixKey ? `<div class="kv"><span>Chave Pix para pagar<br><span class="muted small">dividendos e capital, sempre para esta chave</span></span><span><b>${esc(inv.pixKey)}</b> <button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" data-copy-pix="${esc(inv.phone)}">Copiar</button></span></div>` : ""}
     <div class="member-actions" style="margin-top:10px">
       ${wa ? `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      ${inv.status === "aguardando_pix" ? `<button class="btn btn-gold" type="button" data-confirm-pix="${inv.phone}">Confirmar Pix recebido</button>` : ""}
       ${inv.status === "ativo" ? `<button class="btn btn-ghost" type="button" data-renew="${inv.phone}">Renovar</button>
       <button class="btn btn-ghost" type="button" data-return="${inv.phone}">Devolver capital</button>` : ""}
       <button class="btn btn-danger" type="button" data-delete="${inv.phone}">Apagar cadastro</button>
     </div>`;
+  if (invState.confirmPixPhone === inv.phone && inv.status === "aguardando_pix"){
+    html += `<div class="edit-panel"><p><b>Você já recebeu os ${moneyBR(inv.amount)} de ${esc(inv.name)} no Pix?</b> Confirmando, o investimento fica ativo: o ciclo começa hoje e os dividendos trimestrais são gerados na hora.</p>
+      <div class="btn-row"><button class="btn btn-gold" type="button" data-confirm-pix-ok="${inv.phone}">Sim, recebi o Pix</button>
+      <button class="btn btn-ghost" type="button" data-confirm-pix-cancel="${inv.phone}">Ainda não</button></div></div>`;
+  }
   if (invState.renewPhone === inv.phone && inv.status === "ativo"){
     const rt = invState.renewTerm, rr = invRateFor(rt);
     html += `<div class="edit-panel"><p><b>Renovar por qual prazo?</b> O novo ciclo começa no vencimento atual (${fmtDateBR(inv.endDate)}), na faixa do novo prazo, e os dividendos do novo ciclo são gerados na hora.</p>
@@ -759,6 +772,7 @@ function investorCardHtml(inv){
   }
   if (invState.returnPhone === inv.phone && inv.status === "ativo"){
     html += `<div class="edit-panel"><p><b>Você já devolveu os ${moneyBR(inv.amount)} de ${esc(inv.name)} no Pix?</b> Confirmando, o investimento é encerrado. O capital é pago direto ao investidor e não entra no caixa da barbearia.</p>
+      ${inv.pixKey ? `<p class="kv"><span>Devolver na chave Pix dele</span><b>${esc(inv.pixKey)}</b></p>` : ""}
       <div class="btn-row"><button class="btn btn-gold" type="button" data-return-confirm="${inv.phone}">Sim, já devolvi o capital</button>
       <button class="btn btn-ghost" type="button" data-return-cancel="${inv.phone}">Ainda não</button></div></div>`;
   }
@@ -769,7 +783,35 @@ function investorCardHtml(inv){
   }
   return html + `</div>`;
 }
+/* Copia a chave Pix cadastrada do investidor — é nela que o Alysson paga
+   os dividendos e devolve o capital. */
+function copyInvestorPixKey(btn, phone){
+  const inv = invState.investors.find(i => String(i.phone) === String(phone));
+  const key = inv && inv.pixKey ? inv.pixKey : "";
+  if (!key) return;
+  const done = () => { const old = btn.textContent; btn.textContent = "Chave copiada!"; setTimeout(() => { btn.textContent = old; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(key).then(done, () => { btn.textContent = key; });
+  else btn.textContent = key;
+}
 function wireInvestorCards(el){
+  el.querySelectorAll("button[data-copy-pix]").forEach(b => b.addEventListener("click", () => copyInvestorPixKey(b, b.dataset.copyPix)));
+  el.querySelectorAll("button[data-confirm-pix]").forEach(b => b.addEventListener("click", () => {
+    invState.confirmPixPhone = invState.confirmPixPhone === b.dataset.confirmPix ? null : b.dataset.confirmPix;
+    renderInvestors();
+  }));
+  el.querySelectorAll("button[data-confirm-pix-ok]").forEach(b => b.addEventListener("click", async () => {
+    const phone = b.dataset.confirmPixOk;
+    b.disabled = true;
+    try {
+      const r = await api("confirmInvestorPayment", { token: state.staffToken, phone });
+      invState.confirmPixPhone = null;
+      $("investorNotice").textContent = r.alreadyConfirmed
+        ? `O investimento de ${r.investor.name} já estava ativo — nada foi duplicado.`
+        : `Investimento de ${r.investor.name} ativado: ciclo até ${fmtDateBR(r.investor.endDate)}, primeiro dividendo de ${moneyBR(r.investor.nextDividend ? r.investor.nextDividend.amount : 0)} em ${fmtDateBR(r.investor.nextDividend ? r.investor.nextDividend.dueDate : "")}.`;
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  el.querySelectorAll("button[data-confirm-pix-cancel]").forEach(b => b.addEventListener("click", () => { invState.confirmPixPhone = null; renderInvestors(); }));
   el.querySelectorAll("button[data-renew]").forEach(b => b.addEventListener("click", () => {
     invState.renewPhone = invState.renewPhone === b.dataset.renew ? null : b.dataset.renew;
     invState.renewTerm = 2; renderInvestors();
@@ -846,12 +888,18 @@ function renderInvestorDividends(){
     return `<div class="card" style="margin-bottom:.75rem">
       <div class="kv"><span><b>Até ${fmtDateLongBR(dueDate)}</b>${vencido ? " · vencido" : ""}</span>
       <b>${unpaid > 0 ? `A pagar neste trimestre: ${moneyBR(unpaid)}` : `Total do trimestre: ${moneyBR(total)} · tudo pago ✓`}</b></div>
-      ${rows.map(d => `<div class="kv"><span><b>${esc(d.name)}</b> · ${fmtPhone(d.phone)}<br><span class="muted small">${moneyBR(d.amount)}${d.paid ? ` · pago${d.paidOn ? ` em ${fmtDateBR(d.paidOn)}` : ""} ✓` : vencido ? " · vencido, a pagar" : " · a pagar"}</span></span>
+      ${rows.map(d => {
+        const inv = invState.investors.find(i => String(i.phone) === String(d.phone));
+        const key = inv && inv.pixKey ? inv.pixKey : "";
+        const payLine = !d.paid && key ? `<br>Pagar na chave: <b>${esc(key)}</b> <button class="btn btn-ghost" style="width:auto;padding:4px 10px" type="button" data-copy-pix="${esc(d.phone)}">Copiar chave</button>` : "";
+        return `<div class="kv"><span><b>${esc(d.name)}</b> · ${fmtPhone(d.phone)}<br><span class="muted small">${moneyBR(d.amount)}${d.paid ? ` · pago${d.paidOn ? ` em ${fmtDateBR(d.paidOn)}` : ""} ✓` : vencido ? " · vencido, a pagar" : " · a pagar"}${payLine}</span></span>
         ${d.paid
           ? `<button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" data-undo="${d.id}">Desfazer</button>`
-          : `<button class="btn btn-gold" style="width:auto;padding:6px 12px" type="button" data-pay="${d.id}">Marcar pago no Pix</button>`}</div>`).join("")}
+          : `<button class="btn btn-gold" style="width:auto;padding:6px 12px" type="button" data-pay="${d.id}">Marcar pago no Pix</button>`}</div>`;
+      }).join("")}
     </div>`;
   }).join("");
+  el.querySelectorAll("button[data-copy-pix]").forEach(b => b.addEventListener("click", () => copyInvestorPixKey(b, b.dataset.copyPix)));
   el.querySelectorAll("button[data-pay]").forEach(b => b.addEventListener("click", async () => {
     if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Já fez o Pix? Toque de novo para confirmar"; return; }
     b.disabled = true;
@@ -932,6 +980,7 @@ $("btnInvestorCreate").addEventListener("click", async () => {
   const name = $("invName").value.trim();
   const phone = onlyDigits($("invPhone").value);
   const cpf = onlyDigits($("invCpf").value);
+  const pixKey = $("invPixKey").value.trim();
   const amount = Number(String($("invAmount").value).replace(",", "."));
   const start = $("invStart").value;
   const min = invState.settings ? invState.settings.minAmount : 500;
@@ -939,16 +988,17 @@ $("btnInvestorCreate").addEventListener("click", async () => {
   if (phone.length < 10){ errEl.textContent = "Informe o WhatsApp do investidor, com DDD."; return; }
   if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0){ errEl.textContent = "O valor precisa ser múltiplo de R$ 100 (1 cota = R$ 100): ex. 500, 1000, 5000."; return; }
   if (amount < min){ errEl.textContent = `O investimento mínimo é ${moneyBR(min)} (${min / 100} cotas).`; return; }
-  if (cpf && cpf.length !== 11){ errEl.textContent = "CPF inválido. Confira os 11 dígitos (ou deixe em branco)."; return; }
+  if (cpf.length !== 11){ errEl.textContent = "CPF obrigatório: informe os 11 dígitos do investidor."; return; }
+  if (pixKey.length < 5){ errEl.textContent = "Informe a chave Pix do investidor (CPF, CNPJ, e-mail, telefone ou chave aleatória)."; return; }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)){ errEl.textContent = "Informe a data de início do investimento."; return; }
   errEl.textContent = "";
   const btn = $("btnInvestorCreate");
   btn.disabled = true; btn.textContent = "Cadastrando…";
   try {
-    const r = await api("createInvestor", { token: state.staffToken, phone, name, cpf, amount, termYears: invState.term, startDate: start });
+    const r = await api("createInvestor", { token: state.staffToken, phone, name, cpf, pixKey, amount, termYears: invState.term, startDate: start });
     $("investorCreate").classList.add("hidden");
     $("btnInvestorNew").textContent = "+ Novo investimento";
-    $("invName").value = ""; $("invPhone").value = ""; $("invCpf").value = ""; $("invAmount").value = "500";
+    $("invName").value = ""; $("invPhone").value = ""; $("invCpf").value = ""; $("invPixKey").value = ""; $("invAmount").value = "500";
     $("investorNotice").textContent = `Investimento de ${r.investor.name} cadastrado: ${moneyBR(r.investor.amount)} (${r.investor.cotas} cotas), ${invTermLabel(r.investor.termYears)} a ${r.investor.ratePercent}% ao ano, capital de volta em ${fmtDateBR(r.investor.endDate)}. Os dividendos trimestrais já estão gerados abaixo.`;
     loadInvestor();
   } catch (e){ errEl.textContent = "Erro: " + e.message; }

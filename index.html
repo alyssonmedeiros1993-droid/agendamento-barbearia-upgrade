@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261223e" />
+    <link rel="stylesheet" href="styles.css?v=20261223f" />
   </head>
   <body>
     <header class="wrap site-head">
@@ -245,15 +245,50 @@
             </span>
             <div>
               <h2 id="investidor-title">Sócio Investidor</h2>
-              <p>Investimento do cliente da barbearia, com dividendo todo trimestre. Quem já investiu acompanha aqui.</p>
+              <p>Investimento exclusivo para Sócios Upgrade ativos, com dividendo todo trimestre. Quem já investiu acompanha aqui.</p>
             </div>
           </div>
-          <p class="investor-invite">Quer investir na barbearia? Fale com o barbeiro no balcão ou no <a href="#" id="investorWaLink" target="_blank" rel="noopener">WhatsApp</a>.</p>
+          <p class="investor-invite">Simule abaixo quanto você vai receber e cadastre-se — ou fale com o barbeiro no balcão ou no <a href="#" id="investorWaLink" target="_blank" rel="noopener">WhatsApp</a>.</p>
           <ul class="tier-chips" aria-label="Faixas do Sócio Investidor">
             <li><span>1 ano</span><strong>20% ao ano</strong></li>
             <li><span>2 anos</span><strong>25% ao ano</strong></li>
             <li><span>5 anos</span><strong>30% ao ano</strong></li>
           </ul>
+          <button class="btn btn-gold btn-whats hidden" id="btnInvestorSignupToggle" type="button" aria-expanded="false">Quero investir</button>
+          <div id="investorGatePanel">
+            <p><b>Seja Sócio Upgrade antes.</b></p>
+            <p class="muted">O Sócio Investidor é exclusivo para Sócios Upgrade ativos. Seja sócio primeiro e aproveite os descontos em todos os serviços — e logo após isso você pode ser Sócio Investidor.</p>
+            <p><a class="btn btn-gold btn-whats" href="#socio">Quero ser Sócio Upgrade</a></p>
+            <p class="muted">Já é sócio? Digite seu WhatsApp abaixo que o botão “Quero investir” aparece.</p>
+            <label for="invGatePhone">Seu WhatsApp (só números)</label>
+            <input id="invGatePhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" />
+            <p class="field-error" id="invGateError"></p>
+          </div>
+          <div id="investorSignupPanel" class="hidden">
+            <p class="muted">Simule o quanto você vai receber e se cadastre — o investimento é exclusivo para Sócios Upgrade ativos. Depois de enviar, você paga no Pix e o Alysson confirma o recebimento; o ciclo começa na confirmação.</p>
+            <div class="inv-sim" aria-label="Simulador do Sócio Investidor">
+              <span class="inv-sim-label">Escolha o prazo</span>
+              <div class="term-chips inv-term-chips" role="group" aria-label="Prazo do investimento">
+                <button type="button" class="term-chip" data-years="1">1 ano · 20% a.a.</button>
+                <button type="button" class="term-chip selected" data-years="2">2 anos · 25% a.a.</button>
+                <button type="button" class="term-chip" data-years="5">5 anos · 30% a.a.</button>
+              </div>
+              <label for="invSimCotas">Quantas cotas? (1 cota = R$ 100, mínimo 5 cotas = R$ 500)</label>
+              <input id="invSimCotas" type="number" inputmode="numeric" min="5" step="1" value="10" />
+              <div id="invSimPreview" aria-live="polite"></div>
+            </div>
+            <label for="invSignName">Seu nome completo</label>
+            <input id="invSignName" type="text" placeholder="Ex.: Carlos Silva" />
+            <label for="invSignPhone">Seu WhatsApp (só números)</label>
+            <input id="invSignPhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" />
+            <label for="invSignCpf">Seu CPF</label>
+            <input id="invSignCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" />
+            <label for="invSignPixKey">Sua chave Pix (onde você vai receber os dividendos e o capital)</label>
+            <input id="invSignPixKey" type="text" placeholder="CPF, e-mail, telefone ou chave aleatória" autocomplete="off" />
+            <button class="btn btn-gold btn-whats" id="btnInvestorSignup" type="button">Quero investir</button>
+            <p class="field-error" id="invSignError"></p>
+            <div id="investorSignupResult"></div>
+          </div>
           <button class="btn btn-gold btn-whats" id="btnInvestorToggle" type="button" aria-expanded="false">Meu investimento</button>
           <div id="investorPanel" class="hidden">
             <label for="invPhone">Seu WhatsApp (só números)</label>
@@ -318,6 +353,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261223e"></script>
+    <script src="app.js?v=20261223f"></script>
   </body>
 </html>

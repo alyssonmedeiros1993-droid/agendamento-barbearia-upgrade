@@ -639,6 +639,54 @@
 .inv-tag-paid { background: var(--green-soft); color: var(--green); }
 .inv-tag-due { background: var(--gold-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
 
+/* ---------- Sócio Investidor: adesão sozinha (simulador + cadastro) ---------- */
+/* Trava (regra do dono, 23/12/2026): só Sócio Upgrade ativo investe.
+   O portão "Seja Sócio Upgrade antes" aparece no lugar do botão
+   "Quero investir" para quem não é sócio; os estilos são os mesmos
+   do painel de cadastro. */
+#investorGatePanel { margin-top: 1rem; }
+#investorGatePanel label { display: block; font-weight: 600; font-size: .95rem; margin: .8rem 0 .4rem; }
+#investorGatePanel input[type="tel"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+}
+#investorGatePanel input:focus { outline: none; border-color: var(--accent); }
+#investorGatePanel .btn { display: block; text-align: center; }
+#investorSignupPanel { margin-top: 1rem; }
+#investorSignupPanel label { display: block; font-weight: 600; font-size: .95rem; margin: .8rem 0 .4rem; }
+#investorSignupPanel input[type="tel"], #investorSignupPanel input[type="text"], #investorSignupPanel input[type="number"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+}
+#investorSignupPanel input:focus { outline: none; border-color: var(--accent); }
+.inv-sim {
+  margin-top: 1rem; padding: .9rem 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.inv-sim-label { display: block; font-weight: 600; font-size: .95rem; margin-bottom: .5rem; }
+.inv-term-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: 0 0 .8rem; }
+.term-chip {
+  min-height: 3rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .6rem .4rem; font-size: .92rem; font-weight: 700; cursor: pointer;
+}
+.term-chip.selected { background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
+#invSimPreview { margin-top: .8rem; }
+.inv-sim-box p { margin: .35rem 0; line-height: 1.45; }
+.inv-sim-box p:first-child { margin-top: 0; }
+.inv-sim-box p:last-child { margin-bottom: 0; }
+.inv-pix-panel {
+  margin: 1rem 0; padding: .9rem 1rem; text-align: center;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius);
+}
+.inv-pix-panel p { margin: .4rem 0; line-height: 1.45; }
+.inv-pix-key {
+  font-family: "Archivo", system-ui, sans-serif; font-size: 1.15rem; font-weight: 800;
+  word-break: break-all; color: var(--accent-strong);
+}
+.inv-pix-panel .btn { width: 100%; margin-top: .5rem; }
+#investorSignupResult { margin-top: .9rem; }
+#investorSignupResult .btn { width: 100%; margin-top: .6rem; }
+
 /* ---------- Sócio Investidor no administrativo (barbeiro.html) ---------- */
 .inv-card {
   background: var(--surface); border: 1px solid var(--border);

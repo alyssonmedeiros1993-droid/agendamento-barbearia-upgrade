@@ -345,7 +345,7 @@ async function autoIdentify(){
       $("identifyResult").innerHTML = `<div class="alert ok">Número novo por aqui — é só digitar seu nome acima e confirmar.</div>`;
     }
     hideError("err-phone");
-    renderServices(); renderTimes(); updateSummary();
+    renderServices(); renderTimes(); updateSummary(); refreshInvestorGate();
   } catch (e){
     /* Falha na identificação (B7): some a caixa "Conferindo seu número…"
        e o texto volta ao normal — antes ela ficava presa na tela. */
@@ -362,7 +362,7 @@ $("phone").addEventListener("input", () => {
     const wasRegistered = state.identified && !state.isNew;
     state.identified = false; state.isNew = false; state.isMember = false; state.memberSaved = 0; state.memberExpiresOn = null; state.memberDaysLeft = null;
     if (wasRegistered){ state.name = ""; $("name").value = ""; }
-    $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary();
+    $("name").disabled = false; $("identifyBox").classList.add("hidden"); renderServices(); updateSummary(); refreshInvestorGate();
   }
   /* Número completo: identifica sozinho, sem botão. */
   clearTimeout(identifyTimer);
@@ -665,8 +665,8 @@ async function loadMyInvestor(){
     const r = await api("getMyInvestor", { phone });
     if (seq !== investorSeq) return; /* resposta de uma busca antiga */
     if (!r.investor){
-      box.innerHTML = `<div class="alert">Não encontramos investimento neste WhatsApp. O Sócio Investidor é só para clientes da barbearia e o cadastro é feito pela barbearia, depois do contrato assinado.</div>
-        <p><b>Quer investir na barbearia?</b> Fale com o barbeiro no balcão ou no WhatsApp.</p>
+      box.innerHTML = `<div class="alert">Não encontramos investimento neste WhatsApp. O Sócio Investidor é exclusivo para Sócios Upgrade ativos.</div>
+        <p><b>Quer investir na barbearia?</b> Toque em “Quero investir” acima, simule o quanto você vai receber e cadastre-se — ou fale com o barbeiro no balcão ou no WhatsApp.</p>
         <a class="btn btn-gold" href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent("Olá, Barbearia Upgrade! Quero saber mais sobre o Sócio Investidor.")}" target="_blank" rel="noopener">Falar com o barbeiro no WhatsApp</a>`;
       return;
     }
@@ -674,6 +674,16 @@ async function loadMyInvestor(){
   } catch (e){ box.innerHTML = ""; showApiError(e.message); }
 }
 function renderInvestorClient(box, inv){
+  if (inv.status === "aguardando_pix"){
+    box.innerHTML = `<p class="inv-status">Aguardando confirmação do Pix · ${escHtml(inv.name)}</p>
+    <p class="inv-big">${moneyBR(inv.amount)}</p>
+    <p class="muted">${inv.cotas} ${inv.cotas === 1 ? "cota" : "cotas"} de R$ 100 · faixa de ${termLabelBR(inv.termYears)} · ${inv.ratePercent}% ao ano</p>
+    <div class="alert warn">Seu pedido foi registrado. Pague os ${moneyBR(inv.amount)} no Pix abaixo e o Alysson confirma o recebimento — o ciclo começa na confirmação e o primeiro dividendo já tem data marcada.</div>
+    ${invPixPanelHtml(inv.amount)}
+    <p class="muted">Depois da confirmação, os dividendos trimestrais aparecem aqui.</p>`;
+    wireInvPixCopy(box);
+    return;
+  }
   const active = inv.status === "ativo";
   const today = localToday();
   const daysLeft = inv.endDate ? daysBetweenBR(today, inv.endDate) : null;
@@ -702,9 +712,190 @@ function renderInvestorClient(box, inv){
     ${divs ? `<h3 class="inv-div-title">Seus dividendos</h3><ul class="inv-div-list">${divs}</ul>` : ""}`;
 }
 
+/* ---------- Sócio Investidor: adesão sozinha (simulador + cadastro) ----------
+   Ação pública requestInvestor (backend v9): o próprio cliente pede para
+   investir, sem login. O registro fica "aguardando_pix" (sem ciclo, sem
+   dividendos) até o Alysson confirmar o recebimento do Pix no admin. O
+   simulador espelha o cálculo do backend: 1 cota = R$ 100, dividendo
+   trimestral = valor × taxa ÷ 4, datas dia 10 de mar/jun/set/dez. */
+const INV_COTA = 100, INV_PAY_DAY = 10, INV_PAY_MONTHS = [3, 6, 9, 12];
+function invDividendDates(startIso, years){
+  const dates = [];
+  let y = Number(startIso.slice(0, 4));
+  const y0 = y, m = Number(startIso.slice(5, 7)), d = Number(startIso.slice(8, 10));
+  const count = years * 4;
+  while (dates.length < count){
+    for (const mm of INV_PAY_MONTHS){
+      if (dates.length >= count) break;
+      if (y === y0 && (mm < m || (mm === m && INV_PAY_DAY <= d))) continue;
+      dates.push(y + "-" + String(mm).padStart(2, "0") + "-" + String(INV_PAY_DAY).padStart(2, "0"));
+    }
+    y++;
+  }
+  return dates;
+}
+function invAddYearsIso(iso, years){
+  const p = String(iso).split("-").map(Number);
+  const d = new Date(p[0], p[1] - 1, p[2]);
+  d.setFullYear(d.getFullYear() + years);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function invPixPanelHtml(amount){
+  return `<div class="inv-pix-panel">
+    <p><b>Pague ${moneyBR(amount)} no Pix</b><br><span class="muted">Chave Pix da Barbearia Upgrade (CNPJ)</span></p>
+    <p class="inv-pix-key">${CONFIG.PIX_KEY}</p>
+    <button class="btn btn-gold" type="button" data-inv-copy-pix="${CONFIG.PIX_KEY}">Copiar chave Pix</button>
+    <p class="muted">Depois de pagar, avise no WhatsApp ou aguarde: o Alysson confirma o recebimento e o investimento fica ativo.</p>
+  </div>`;
+}
+function wireInvPixCopy(scope){
+  scope.querySelectorAll("button[data-inv-copy-pix]").forEach(b => b.addEventListener("click", () => {
+    const key = b.dataset.invCopyPix;
+    const done = () => { const old = b.textContent; b.textContent = "Chave copiada!"; setTimeout(() => { b.textContent = old; }, 1500); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(key).then(done, () => { b.textContent = key; });
+    else b.textContent = key;
+  }));
+}
+let invSimTerm = 2;
+function invSimValues(){
+  const term = INVESTOR_TERMS.find(t => t.years === invSimTerm) || INVESTOR_TERMS[1];
+  const cotas = Math.max(0, Math.floor(Number($("invSimCotas").value) || 0));
+  const amount = cotas * INV_COTA;
+  const div = Math.round(amount * term.rate / 100 / 4 * 100) / 100;
+  const today = localToday();
+  const end = invAddYearsIso(today, term.years);
+  const dates = invDividendDates(today, term.years);
+  return { term, cotas, amount, div, end, dates };
+}
+function renderInvSim(){
+  const v = invSimValues();
+  const el = $("invSimPreview");
+  el.innerHTML = `<div class="inv-sim-box">
+    <p><b>${v.cotas} ${v.cotas === 1 ? "cota" : "cotas"}</b> · ${moneyBR(v.amount)} investidos</p>
+    <p>Dividendo por trimestre: <b>${moneyBR(v.div)}</b> (${v.term.rate}% ao ano, ${termLabelBR(v.term.years)})</p>
+    <p>Primeiro dividendo: <b>${v.dates.length ? fmtDateLongBR(v.dates[0]) : "—"}</b> · ${moneyBR(v.div)}</p>
+    ${v.dates.length > 1 ? `<p class="muted">Próximos dividendos: ${v.dates.slice(1).map(fmtDateShortBR).join(" · ")}</p>` : ""}
+    <p>Capital volta em <b>${fmtDateLongBR(v.end)}</b>: ${moneyBR(v.amount)}</p>
+    <p>No fim você recebe <b>${moneyBR(v.amount + v.div * v.dates.length)}</b> no total (dividendos + capital).</p>
+    ${v.cotas < 5 ? `<p class="field-error show">O investimento mínimo é 5 cotas (R$ 500).</p>` : ""}
+  </div>`;
+}
+let investorSignupOpen = false;
+function setInvestorSignupOpen(open){
+  investorSignupOpen = open;
+  $("investorSignupPanel").classList.toggle("hidden", !open);
+  const btn = $("btnInvestorSignupToggle");
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.textContent = open ? "Fechar" : "Quero investir";
+  if (open){
+    if (state.phone && !$("invSignPhone").value) $("invSignPhone").value = fmtPhone(state.phone);
+    if (state.name && !$("invSignName").value) $("invSignName").value = state.name;
+    renderInvSim();
+  }
+}
+$("btnInvestorSignupToggle").addEventListener("click", () => setInvestorSignupOpen(!investorSignupOpen));
+
+/* ---------- Sócio Investidor: trava — só Sócio Upgrade ativo investe ----------
+   Regra do dono (23/12/2026): os dois programas são separados, e o
+   investidor é exclusivo para quem já é sócio. O bloco "Quero investir"
+   (simulador + formulário + pagamento Pix) só aparece para sócio ativo;
+   quem não é sócio vê o portão "Seja Sócio Upgrade antes" com o caminho
+   para a seção do sócio. A trava de verdade é o backend (requestInvestor
+   recusa não-sócio); aqui é só a experiência. O portão levanta de dois
+   jeitos: o WhatsApp do agendamento é de sócio (state.isMember, do
+   identifyClient) ou o WhatsApp digitado no próprio portão é de sócio
+   (investorIsMember — flag separada, para não mexer no preço do
+   agendamento, que usa o telefone do agendamento). */
+let investorIsMember = false;
+let investorGateSeq = 0;
+let investorGateTimer = null;
+function refreshInvestorGate(){
+  const ok = state.isMember || investorIsMember;
+  $("btnInvestorSignupToggle").classList.toggle("hidden", !ok);
+  $("investorGatePanel").classList.toggle("hidden", ok);
+  if (!ok && investorSignupOpen) setInvestorSignupOpen(false);
+}
+async function checkInvestorGatePhone(){
+  const phone = onlyDigits($("invGatePhone").value);
+  const errEl = $("invGateError");
+  errEl.classList.remove("show"); errEl.textContent = "";
+  if (phone.length < 10){ investorIsMember = false; refreshInvestorGate(); return; }
+  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
+  const seq = ++investorGateSeq;
+  try {
+    const r = await api("identifyClient", { phone });
+    if (seq !== investorGateSeq) return; /* resposta de uma digitação antiga */
+    const c = r.clients && r.clients[0];
+    investorIsMember = !!(c && c.isMember);
+    if (investorIsMember){
+      if (c.name && !$("invSignName").value) $("invSignName").value = c.name;
+      if (!$("invSignPhone").value) $("invSignPhone").value = fmtPhone(phone);
+    } else {
+      errEl.textContent = "Este WhatsApp ainda não é Sócio Upgrade ativo. Seja sócio primeiro — aproveite os descontos e depois volte aqui.";
+      errEl.classList.add("show");
+    }
+    refreshInvestorGate();
+  } catch (e){ showApiError(e.message); }
+}
+$("invGatePhone").addEventListener("input", () => {
+  clearTimeout(investorGateTimer);
+  investorGateTimer = setTimeout(checkInvestorGatePhone, 500);
+});
+document.querySelectorAll(".inv-term-chips .term-chip").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".inv-term-chips .term-chip").forEach(x => x.classList.remove("selected"));
+  b.classList.add("selected");
+  invSimTerm = Number(b.dataset.years);
+  renderInvSim();
+}));
+$("invSimCotas").addEventListener("input", renderInvSim);
+$("invSignCpf").addEventListener("input", e => {
+  let d = onlyDigits(e.target.value).slice(0, 11);
+  if (d.length > 9) d = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, "$1.$2.$3-$4");
+  else if (d.length > 6) d = d.replace(/(\d{3})(\d{3})(\d{0,3})/, "$1.$2.$3");
+  else if (d.length > 3) d = d.replace(/(\d{3})(\d{0,3})/, "$1.$2");
+  e.target.value = d;
+});
+$("btnInvestorSignup").addEventListener("click", submitInvestorSignup);
+async function submitInvestorSignup(){
+  clearApiError();
+  const errEl = $("invSignError");
+  errEl.classList.remove("show"); errEl.textContent = "";
+  const v = invSimValues();
+  const name = $("invSignName").value.trim();
+  const phone = onlyDigits($("invSignPhone").value);
+  const cpf = onlyDigits($("invSignCpf").value);
+  const pixKey = $("invSignPixKey").value.trim();
+  if (!name){ errEl.textContent = "Informe seu nome completo."; errEl.classList.add("show"); return; }
+  if (phone.length < 10){ errEl.textContent = "Informe seu WhatsApp com DDD."; errEl.classList.add("show"); return; }
+  if (cpf.length !== 11){ errEl.textContent = "Informe seu CPF (11 dígitos) — ele é obrigatório no contrato."; errEl.classList.add("show"); return; }
+  if (pixKey.replace(/\s+/g, "").length < 5){ errEl.textContent = "Informe a sua chave Pix (CPF, CNPJ, e-mail, telefone ou chave aleatória) — é nela que você vai receber os dividendos e o capital."; errEl.classList.add("show"); return; }
+  if (v.cotas < 5){ errEl.textContent = "O investimento mínimo é 5 cotas (R$ 500)."; errEl.classList.add("show"); return; }
+  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
+  const btn = $("btnInvestorSignup");
+  btn.disabled = true;
+  const box = $("investorSignupResult");
+  box.innerHTML = `<p class="muted">Enviando seu pedido…</p>`;
+  try {
+    const r = await api("requestInvestor", { phone, name, cpf, pixKey, amount: v.amount, termYears: v.term.years });
+    box.innerHTML = `<div class="alert ok">Pedido registrado, ${escHtml(name)}! Agora pague os ${moneyBR(r.amount)} no Pix abaixo. O investimento fica ativo assim que o Alysson confirmar o recebimento — o ciclo começa na confirmação.</div>
+      ${invPixPanelHtml(r.amount)}
+      <p class="inv-status">Aguardando confirmação do Pix</p>
+      <p class="muted">${v.cotas} ${v.cotas === 1 ? "cota" : "cotas"} de R$ 100 · faixa de ${termLabelBR(v.term.years)} · ${v.term.rate}% ao ano · dividendo de ${moneyBR(v.div)} por trimestre · capital de volta no fim do prazo.</p>`;
+    wireInvPixCopy(box);
+    $("invSignName").value = ""; $("invSignPhone").value = ""; $("invSignCpf").value = ""; $("invSignPixKey").value = "";
+  } catch (e){
+    box.innerHTML = "";
+    errEl.textContent = e.message;
+    errEl.classList.add("show");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 /* ---------- início ---------- */
 (function init(){
   if (!apiConfigured()) $("noApi").classList.remove("hidden");
   renderServices(); renderDays(); renderTimes(); updateSummary();
+  refreshInvestorGate(); /* portão "Seja Sócio Upgrade antes" até identificar sócio */
   loadVipOfMonth(); // fire-and-forget: não bloqueia o resto da página
 })();
