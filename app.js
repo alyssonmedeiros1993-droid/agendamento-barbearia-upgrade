@@ -29,7 +29,7 @@ function localToday(){
 
 /* ---------- preços e regras (iguais aos da Agenda da Barbearia) ---------- */
 const PRICES = {
-  avulso:     { corte: 50, barba: 50, combo: 100, sobrancelha: 20, progressiva: 80 },
+  avulso:     { corte: 50, barba: 50, combo: 100, sobrancelha: 20, progressiva: 100 },
   socioSegTer:{ corte: 30, barba: 30, combo: 60,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
   socioQuaDom:{ corte: 40, barba: 40, combo: 80,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
 };
@@ -51,7 +51,7 @@ const SOCIO_LINE = {
   barba: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
   combo: "Sócio: R$ 60 seg–ter · R$ 80 qua–dom — economiza até R$ 40 por visita",
   sobrancelha: "Sócio: R$ 10 seg–ter · R$ 10 qua–dom — economiza até R$ 10 por visita",
-  progressiva: "R$ 80 fixo — sem desconto de sócio",
+  progressiva: "Sócio: R$ 80 — economiza R$ 20",
 };
 const FEE = 199, EARLY_RENEWAL = 159; // R$ 199/ano; renovação antecipada 20% off
 
