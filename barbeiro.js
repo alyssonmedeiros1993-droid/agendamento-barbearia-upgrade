@@ -156,7 +156,8 @@ async function loadStaff(){
     const all = apptsR.data.appointments || [];
     const day = all.filter(a => a.date === state.staffDate && a.status !== "cancelado");
     const dayBlocks = blocksR.ok ? (blocksR.data.blocks || []).filter(b => b.date === state.staffDate) : [];
-    renderTimeline(day, dayBlocks);
+    sheetDayAppts = day; sheetDayBlocks = dayBlocks;
+    renderDaySheet(day, dayBlocks);
     $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${day.length}</b></div>
       <div class="kv"><span>Recebido no dia</span><b>${money(day.filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
     renderUpcoming(all);
@@ -203,46 +204,180 @@ function renderUpcoming(list){
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
 }
-function renderTimeline(appts, blocks){
-  const tl = $("timeline"); tl.innerHTML = "";
-  const now = new Date(); const isToday = state.staffDate === localToday();
-  for (let h = CONFIG.OPEN_HOUR; h < CONFIG.CLOSE_HOUR; h++){
-    const t = `${String(h).padStart(2,"0")}:00`;
-    const hour = document.createElement("div"); hour.className = "hour"; hour.textContent = t;
-    if (isToday && now.getHours() === h) hour.innerHTML += ` <span class="nowline">← agora</span>`;
-    tl.appendChild(hour);
-    for (const a of appts.filter(x => x.time.startsWith(String(h).padStart(2,"0") + ":"))){
-      const div = document.createElement("div"); div.className = "band" + (a.status === "concluido" ? " done" : "");
-      div.innerHTML = `<b>${a.time}–${addMinutes(a.time, a.minutes)} · ${a.name}</b>
-        <div class="meta">${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · ${money(a.total)} · ${a.paid ? "pago ✓" : "pagamento pendente"} · ${fmtPhone(a.phone)}</div>
-        <div class="actions">
-          <button data-act="paid" type="button">${a.paid ? "Desfazer recebido" : "Receber (Pix/dinheiro/cartão)"}</button>
-          <button data-act="done" type="button">Concluir</button>
-          <button data-act="cancel" type="button">Cancelar</button>
-          <button data-act="wa" type="button">WhatsApp</button>
-        </div>`;
-      div.querySelectorAll("button").forEach(btn => btn.addEventListener("click", async () => {
-        try {
-          if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
-          if (btn.dataset.act === "paid"){ await api("setPayment", { token: state.staffToken, id: a.id, paid: !a.paid, method: "pix" }); }
-          if (btn.dataset.act === "done"){ await api("setStatus", { token: state.staffToken, id: a.id, status: "concluido" }); }
-          if (btn.dataset.act === "cancel"){
-            if (btn.dataset.armed){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }
-            else { btn.dataset.armed = "1"; btn.textContent = "Tocar de novo para confirmar o cancelamento"; return; }
-          }
-          loadStaff();
-        } catch (e){ showApiError(e.message); }
-      }));
-      tl.appendChild(div);
-    }
-    for (const b of blocks.filter(x => x.start.startsWith(String(h).padStart(2,"0") + ":"))){
-      const div = document.createElement("div"); div.className = "band blocked";
-      div.innerHTML = `<b>🔒 ${b.start}–${b.end} · Bloqueado</b><div class="meta">${b.reason}</div>
-        <div class="actions"><button type="button">Desbloquear</button></div>`;
-      div.querySelector("button").addEventListener("click", async () => { try { await api("deleteBlock", { token: state.staffToken, id: b.id }); loadStaff(); } catch (e){ showApiError(e.message); } });
-      tl.appendChild(div);
-    }
+/* ---------- folha do dia 9h–21h (mesmo modelo do app) ----------
+   Cada agendamento ocupa na folha o espaço físico do tempo dele:
+   30 min = 52 px, combo (1h) = 104 px — igual à folha do aplicativo.
+   Horário livre é tocável e já abre o formulário com aquele horário.
+   A faixa abre os detalhes e as ações do agendamento. */
+const SHEET_SLOT_PX = 52;   /* altura de 30 min na folha */
+const SHEET_GUTTER_PX = 52; /* largura da coluna das horas */
+let sheetDayAppts = [], sheetDayBlocks = [];
+function timeToMin(hhmm){ const p = String(hhmm).split(":").map(Number); return p[0] * 60 + p[1]; }
+function minToTime(min){ return String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0"); }
+/* Primeiro horário livre do dia, para o botão dourado "Agendar
+   cliente" abrir o formulário já neste dia e num horário livre. */
+function firstFreeSheetTime(appts, blocks){
+  const today = localToday();
+  const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
+  for (let slot = CONFIG.OPEN_HOUR * 60; slot + 30 <= CONFIG.CLOSE_HOUR * 60; slot += 30){
+    if (state.staffDate === today && slot + 30 <= nowMin) continue;
+    const busy = appts.some(a => {
+      const s = timeToMin(a.time);
+      return s < slot + 30 && slot < s + (a.minutes || 30);
+    }) || blocks.some(b => {
+      const s = timeToMin(b.start), e = timeToMin(b.end);
+      return s < slot + 30 && slot < e;
+    });
+    if (!busy) return minToTime(slot);
   }
+  return null;
+}
+function openNewBookingAt(time){
+  $("nbDate").value = state.staffDate;
+  $("nbTime").value = time;
+  const card = $("newBookingCard");
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+  const name = $("nbName"); if (name) name.focus({ preventScroll: true });
+}
+$("btnAgendarCliente").addEventListener("click", () => {
+  const t = firstFreeSheetTime(sheetDayAppts, sheetDayBlocks);
+  if (!t){ alert("Não há horário livre neste dia: a folha está toda ocupada ou os horários já passaram. Escolha outro dia."); return; }
+  openNewBookingAt(t);
+});
+/* Detalhes da faixa tocada: painel sobre a folha, com as ações
+   (as mesmas de antes: Receber, Concluir, Cancelar, WhatsApp). */
+let sheetDetailEl = null;
+function closeApptDetail(){ if (sheetDetailEl){ sheetDetailEl.remove(); sheetDetailEl = null; } }
+function openApptDetail(a){
+  closeApptDetail();
+  const end = addMinutes(a.time, a.minutes || 30);
+  const el = document.createElement("div");
+  el.className = "sheet-detail-backdrop";
+  el.innerHTML = `<div class="sheet-detail" role="dialog" aria-modal="true" aria-label="Detalhes do agendamento de ${a.name}">
+    <div class="sheet-detail-head"><h3>${a.time}–${end} · ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")}</h3>
+    <button type="button" class="sheet-detail-close" aria-label="Fechar detalhes">✕</button></div>
+    <p><b>${a.name}</b> · ${fmtPhone(a.phone)}</p>
+    <p>${money(a.total)} · ${a.paid ? "pago ✓" : "pagamento pendente"} · ${a.status === "concluido" ? "concluído" : a.status === "faltou" ? "faltou" : "agendado"}</p>
+    <div class="actions">
+      <button data-act="paid" type="button">${a.paid ? "Desfazer recebido" : "Receber (Pix/dinheiro/cartão)"}</button>
+      <button data-act="done" type="button">Concluir</button>
+      <button data-act="cancel" type="button">Cancelar</button>
+      <button data-act="wa" type="button">WhatsApp</button>
+    </div></div>`;
+  el.addEventListener("click", (e) => { if (e.target === el) closeApptDetail(); });
+  el.querySelector(".sheet-detail-close").addEventListener("click", closeApptDetail);
+  el.querySelectorAll("button[data-act]").forEach(btn => btn.addEventListener("click", async () => {
+    try {
+      if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
+      if (btn.dataset.act === "paid"){ await api("setPayment", { token: state.staffToken, id: a.id, paid: !a.paid, method: "pix" }); }
+      if (btn.dataset.act === "done"){ await api("setStatus", { token: state.staffToken, id: a.id, status: "concluido" }); }
+      if (btn.dataset.act === "cancel"){
+        if (btn.dataset.armed){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }
+        else { btn.dataset.armed = "1"; btn.textContent = "Tocar de novo para confirmar o cancelamento"; return; }
+      }
+      closeApptDetail();
+      loadStaff();
+    } catch (e){ showApiError(e.message); }
+  }));
+  document.body.appendChild(el);
+  sheetDetailEl = el;
+}
+function renderDaySheet(appts, blocks){
+  const tl = $("timeline"); tl.innerHTML = "";
+  const startMin = CONFIG.OPEN_HOUR * 60, endMin = CONFIG.CLOSE_HOUR * 60;
+  const topFor = m => ((m - startMin) / 30) * SHEET_SLOT_PX;
+  const heightFor = m => (m / 30) * SHEET_SLOT_PX;
+  const isToday = state.staffDate === localToday();
+  const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
+  /* Linhas e horários livres da folha */
+  for (let slot = startMin; slot < endMin; slot += 30){
+    const isHour = slot % 60 === 0;
+    const isPast = state.staffDate < localToday() || (isToday && slot + 30 <= nowMin);
+    const row = document.createElement("div");
+    row.className = "sheet-slot";
+    row.style.top = topFor(slot) + "px";
+    row.style.height = SHEET_SLOT_PX + "px";
+    const lab = document.createElement("span");
+    lab.className = "sheet-hour" + (isHour ? " on-hour" : "");
+    lab.textContent = minToTime(slot);
+    row.appendChild(lab);
+    const free = document.createElement("button");
+    free.type = "button";
+    free.className = "sheet-free" + (isHour ? " on-hour" : "") + (isPast ? " past" : "");
+    free.setAttribute("aria-label", `Horário livre às ${minToTime(slot)}: agendar um cliente ali`);
+    free.addEventListener("click", () => openNewBookingAt(minToTime(slot)));
+    row.appendChild(free);
+    tl.appendChild(row);
+  }
+  /* Linha do "agora" */
+  if (isToday && nowMin >= startMin && nowMin <= endMin){
+    const nl = document.createElement("div");
+    nl.className = "sheet-now";
+    nl.style.top = topFor(nowMin) + "px";
+    nl.innerHTML = `<span>agora</span>`;
+    tl.appendChild(nl);
+  }
+  /* Faixas bloqueadas pelo barbeiro: indisponíveis para o cliente */
+  for (const b of blocks){
+    const start = timeToMin(b.start), end = timeToMin(b.end);
+    const div = document.createElement("button");
+    div.type = "button";
+    div.className = "band blocked";
+    div.setAttribute("aria-label", `Horário bloqueado das ${b.start} às ${b.end}${b.reason ? `, ${b.reason}` : ""}. Toque duas vezes para desbloquear.`);
+    div.style.top = (topFor(start) + 2) + "px";
+    div.style.height = (heightFor(end - start) - 4) + "px";
+    div.style.left = `calc(${SHEET_GUTTER_PX}px + 3px)`;
+    div.style.right = "6px";
+    div.innerHTML = `<b>🔒 ${b.start}–${b.end} · Bloqueado</b><div class="meta">${b.reason}</div>`;
+    div.addEventListener("click", async () => {
+      if (div.dataset.armed){ try { await api("deleteBlock", { token: state.staffToken, id: b.id }); loadStaff(); } catch (e){ showApiError(e.message); } }
+      else { div.dataset.armed = "1"; div.querySelector("b").textContent = "🔒 Tocar de novo para desbloquear"; }
+    });
+    tl.appendChild(div);
+  }
+  /* Faixas dos agendamentos ocupando o tempo (as que se sobrepõem
+     dividem a largura em colunas, como na folha do aplicativo). */
+  const active = appts.slice().sort((x, y) => x.time.localeCompare(y.time));
+  const laneBlocks = [];
+  const columnEnds = [];
+  let cluster = [];
+  let clusterEnd = -1;
+  const closeCluster = () => {
+    const columns = Math.max(1, ...cluster.map(b => b.column + 1));
+    for (const b of cluster) b.columns = columns;
+    cluster = [];
+    columnEnds.length = 0;
+  };
+  for (const a of active){
+    const start = timeToMin(a.time), end = start + (a.minutes || 30);
+    if (cluster.length > 0 && start >= clusterEnd) closeCluster();
+    let column = columnEnds.findIndex(colEnd => colEnd <= start);
+    if (column === -1){ column = columnEnds.length; columnEnds.push(end); }
+    else { columnEnds[column] = end; }
+    const block = { appt: a, start, end, column, columns: 1 };
+    laneBlocks.push(block);
+    cluster.push(block);
+    clusterEnd = Math.max(clusterEnd, end);
+  }
+  closeCluster();
+  for (const { appt: a, start, end, column, columns } of laneBlocks){
+    const done = a.status === "concluido";
+    const missed = a.status === "faltou";
+    const laneWidth = `calc((100% - ${SHEET_GUTTER_PX + 6}px) / ${columns})`;
+    const div = document.createElement("button");
+    div.type = "button";
+    div.className = "band" + (done ? " done" : "") + (missed ? " missed" : "");
+    div.setAttribute("aria-label", `${a.name}, ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")}, das ${a.time} às ${minToTime(end)}, ${done ? "concluído" : missed ? "faltou" : "agendado"}${a.paid ? ", pago" : ", a receber"}, ${money(a.total)}. Toque para detalhes e ações.`);
+    div.style.top = (topFor(start) + 2) + "px";
+    div.style.height = (heightFor(end - start) - 4) + "px";
+    div.style.left = `calc(${SHEET_GUTTER_PX}px + ${laneWidth} * ${column} + 3px)`;
+    div.style.width = `calc(${laneWidth} - 6px)`;
+    div.innerHTML = `<b>${a.time}–${minToTime(end)} · ${a.name}</b>
+      <div class="meta">${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · ${money(a.total)} · ${a.paid ? "pago ✓" : "pagamento pendente"}</div>`;
+    div.addEventListener("click", () => openApptDetail(a));
+    tl.appendChild(div);
+  }
+  tl.style.height = heightFor(endMin - startMin) + "px";
   const rem = $("reminders");
   const due = appts.filter(a => a.status === "agendado" && a.reminderMinutes);
   rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(reminderText(a))}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;

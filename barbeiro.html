@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles.css?v=20261223a" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -75,7 +75,16 @@
       <input id="staffDate" type="date">
       <div id="staffSummary" style="margin-top:10px"></div>
       <h3>Agenda do dia — 9h às 21h</h3>
-      <div class="timeline" id="timeline"></div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-gold" id="btnAgendarCliente" type="button">+ Agendar cliente</button>
+      </div>
+      <p class="sub">Toque num horário livre da folha para agendar um cliente ali, ou numa faixa de cliente para ver os detalhes e finalizar a comanda.</p>
+      <div class="sheet-legend" aria-label="Legenda da folha do dia">
+        <span><i class="sw sw-booked"></i>Agendado</span>
+        <span><i class="sw sw-done"></i>Concluído</span>
+        <span><i class="sw sw-blocked"></i>Bloqueado</span>
+      </div>
+      <div class="daysheet" id="timeline"></div>
       <h3>Bloquear horário</h3>
       <p class="sub">Ex.: almoço, folga, compromisso. Bloquear exige um motivo. Não é possível bloquear por cima de um agendamento.</p>
       <div class="btn-row">
@@ -90,7 +99,7 @@
       <div id="reminders"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="newBookingCard">
       <h2>Novo agendamento</h2>
       <p class="sub">Para encaixar um cliente na hora (walk-in) ou agendar por ele. Se o WhatsApp for novo, o cadastro é criado na hora.</p>
       <label for="nbName">Nome do cliente</label>
@@ -140,6 +149,7 @@
       </div>
       <p id="settingsMsg" class="muted small"></p>
     </div>
+    </div>
     </main>
 
     <footer class="wrap">
@@ -157,6 +167,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js"></script>
+    <script src="barbeiro.js?v=20261223a"></script>
   </body>
 </html>
