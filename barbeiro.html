@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261223c" />
+    <link rel="stylesheet" href="styles.css?v=20261223e" />
   </head>
   <body>
     <header class="wrap site-head">
@@ -176,6 +176,76 @@
       <p id="caixaMsg" class="muted small"></p>
     </div>
 
+    <div class="card" id="investorCard">
+      <h2>Sócio Investidor</h2>
+      <p class="sub">Só cliente da barbearia investe, em cotas de R$ 100. O cadastro é feito aqui, depois do contrato assinado e do pagamento confirmado — o cliente não se cadastra sozinho, só acompanha na área dele. Dividendo todo trimestre e capital de volta no fim do prazo; dividendo e capital são pagos por Pix direto ao investidor, fora do caixa de comandas.</p>
+      <div class="btn-row">
+        <button class="btn btn-gold" id="btnInvestorNew" type="button">+ Novo investimento</button>
+      </div>
+      <p id="investorNotice" class="muted small"></p>
+
+      <div id="investorCreate" class="edit-panel hidden">
+        <h3>Cadastrar investimento</h3>
+        <p class="sub">Depois do contrato assinado e do pagamento confirmado. Só entra quem já é cliente da barbearia (já agendou ou é sócio); um investimento ativo por WhatsApp.</p>
+        <label for="invName">Nome do investidor</label>
+        <input id="invName" type="text" placeholder="Nome do investidor" autocomplete="off">
+        <label for="invPhone">WhatsApp (com DDD, só números)</label>
+        <input id="invPhone" type="tel" inputmode="numeric" placeholder="Ex.: 84999647118" autocomplete="off">
+        <label for="invCpf">CPF (opcional, do contrato)</label>
+        <input id="invCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" autocomplete="off">
+        <label for="invAmount">Valor investido (R$)</label>
+        <input id="invAmount" type="number" inputmode="numeric" min="100" step="100" value="500">
+        <p class="sub" id="invAmountHint">Múltiplo de R$ 100 · mínimo padrão de R$ 500 · 5 cotas</p>
+        <label>Prazo de liquidez (a taxa sai do prazo)</label>
+        <div class="btn-row term-picker" id="invTermPicker" role="group" aria-label="Prazo do investimento">
+          <button class="btn btn-ghost term-btn" type="button" data-term="1">1 ano · 20% ao ano</button>
+          <button class="btn btn-gold term-btn" type="button" data-term="2">2 anos · 25% ao ano</button>
+          <button class="btn btn-ghost term-btn" type="button" data-term="5">5 anos · 30% ao ano</button>
+        </div>
+        <label for="invStart">Data de início</label>
+        <input id="invStart" type="date">
+        <div class="inv-preview" id="invPreview"></div>
+        <p id="invCreateError" class="muted small" style="color:var(--danger)"></p>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-gold" id="btnInvestorCreate" type="button">Cadastrar investimento</button>
+          <button class="btn btn-ghost" id="btnInvestorCreateCancel" type="button">Cancelar</button>
+        </div>
+      </div>
+
+      <div id="investorSummary" style="margin-top:10px"></div>
+      <div id="investorAlerts"></div>
+      <h3>Investidores</h3>
+      <div id="investorsList"></div>
+      <h3>Dividendos por trimestre</h3>
+      <div class="btn-row" id="investorDivFilters" style="margin-bottom:10px">
+        <button class="btn btn-gold" type="button" data-filter="apagar">A pagar</button>
+        <button class="btn btn-ghost" type="button" data-filter="pagos">Pagos</button>
+        <button class="btn btn-ghost" type="button" data-filter="todos">Todos</button>
+      </div>
+      <p class="sub">Pagamento até o dia <span id="investorPayDay">10</span> de março, junho, setembro e dezembro, por Pix direto ao investidor. Marque cada dividendo como pago depois de fazer o Pix.</p>
+      <div id="investorDividends"></div>
+      <h3>Configurações do programa</h3>
+      <div class="btn-row" style="align-items:flex-end">
+        <div style="flex:1;min-width:140px">
+          <label for="invSetMin">Valor mínimo (R$)</label>
+          <input id="invSetMin" type="number" inputmode="numeric" min="100" step="100" value="500">
+        </div>
+        <div style="flex:1;min-width:140px">
+          <label for="invSetCap">Teto total a captar (R$)</label>
+          <input id="invSetCap" type="number" inputmode="numeric" min="0" step="100" placeholder="Sem teto">
+        </div>
+        <div style="flex:0 0 110px">
+          <label for="invSetDay">Dia do pagamento</label>
+          <input id="invSetDay" type="number" inputmode="numeric" min="1" max="28" value="10">
+        </div>
+      </div>
+      <p class="sub">Múltiplo de R$ 100, a partir de R$ 100. Teto vazio ou 0 = sem teto. O dia vale para os ciclos gerados depois da mudança (1 a 28).</p>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-green" id="btnInvestorSettings" type="button">Salvar configurações</button>
+      </div>
+      <p id="investorMsg" class="muted small"></p>
+    </div>
+
     <div class="card">
       <h2>Ajustes</h2>
       <p class="sub">Chave Pix para receber a anuidade do Sócio Upgrade. Mostrada só aqui, para o barbeiro.</p>
@@ -208,6 +278,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261223c"></script>
+    <script src="barbeiro.js?v=20261223e"></script>
   </body>
 </html>

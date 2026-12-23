@@ -599,6 +599,109 @@ async function loadVipOfMonth(){
   } catch (e){ /* sem VIP neste mês ou backend ainda sem a ação: fica escondido */ }
 }
 
+/* ---------- Sócio Investidor (área do cliente, só leitura) ----------
+   Ação pública getMyInvestor (backend v9): só o WhatsApp, sem token.
+   Nunca mostra CPF — o backend nem devolve. A consulta só roda com o
+   painel aberto, como no aplicativo. Quem não investiu vê só o convite
+   curto para falar com o barbeiro. */
+const INVESTOR_TERMS = [
+  { years: 1, rate: 20 },
+  { years: 2, rate: 25 },
+  { years: 5, rate: 30 },
+];
+const MONTHS_LONG = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function moneyBR(v){ return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function fmtDateLongBR(iso){
+  if (!iso) return "—";
+  const p = String(iso).split("-");
+  return `${Number(p[2])} de ${MONTHS_LONG[Number(p[1]) - 1]} de ${p[0]}`;
+}
+function fmtDateShortBR(iso){
+  if (!iso) return "—";
+  const p = String(iso).split("-");
+  return `${p[2]}/${p[1]}/${p[0]}`;
+}
+function daysBetweenBR(a, b){
+  const pa = String(a).split("-").map(Number), pb = String(b).split("-").map(Number);
+  const da = new Date(pa[0], pa[1] - 1, pa[2]), db = new Date(pb[0], pb[1] - 1, pb[2]);
+  return Math.round((db - da) / 86400000);
+}
+function termLabelBR(years){ return years === 1 ? "1 ano" : years + " anos"; }
+function escHtml(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+let investorOpen = false;
+let investorSeq = 0;
+function setInvestorOpen(open){
+  investorOpen = open;
+  $("investorPanel").classList.toggle("hidden", !open);
+  const btn = $("btnInvestorToggle");
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.textContent = open ? "Fechar" : "Meu investimento";
+  if (open){
+    if (state.phone && !$("invPhone").value) $("invPhone").value = fmtPhone(state.phone);
+    if (onlyDigits($("invPhone").value).length >= 10) loadMyInvestor();
+  }
+}
+$("btnInvestorToggle").addEventListener("click", () => setInvestorOpen(!investorOpen));
+$("btnInvestor").addEventListener("click", loadMyInvestor);
+$("investorWaLink").href = "https://wa.me/" + CONFIG.WHATSAPP + "?text=" + encodeURIComponent(
+  "Olá, Barbearia Upgrade! Quero saber mais sobre o Sócio Investidor."
+);
+async function loadMyInvestor(){
+  clearApiError();
+  const phone = onlyDigits($("invPhone").value);
+  const errEl = $("invError");
+  errEl.classList.remove("show"); errEl.textContent = "";
+  if (phone.length < 10){
+    errEl.textContent = "Informe seu WhatsApp com DDD — é por ele que o investimento é encontrado.";
+    errEl.classList.add("show");
+    return;
+  }
+  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
+  const box = $("investorResult");
+  box.innerHTML = `<p class="muted">Buscando seu investimento…</p>`;
+  const seq = ++investorSeq;
+  try {
+    const r = await api("getMyInvestor", { phone });
+    if (seq !== investorSeq) return; /* resposta de uma busca antiga */
+    if (!r.investor){
+      box.innerHTML = `<div class="alert">Não encontramos investimento neste WhatsApp. O Sócio Investidor é só para clientes da barbearia e o cadastro é feito pela barbearia, depois do contrato assinado.</div>
+        <p><b>Quer investir na barbearia?</b> Fale com o barbeiro no balcão ou no WhatsApp.</p>
+        <a class="btn btn-gold" href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent("Olá, Barbearia Upgrade! Quero saber mais sobre o Sócio Investidor.")}" target="_blank" rel="noopener">Falar com o barbeiro no WhatsApp</a>`;
+      return;
+    }
+    renderInvestorClient(box, r.investor);
+  } catch (e){ box.innerHTML = ""; showApiError(e.message); }
+}
+function renderInvestorClient(box, inv){
+  const active = inv.status === "ativo";
+  const today = localToday();
+  const daysLeft = inv.endDate ? daysBetweenBR(today, inv.endDate) : null;
+  const warn = active && daysLeft !== null && daysLeft <= 90
+    ? `<p class="alert warn">${daysLeft < 0
+        ? "Seu prazo venceu: fale com a barbearia para renovar por outro prazo ou receber o capital de volta."
+        : `Seu prazo vence em ${fmtDateShortBR(inv.endDate)}. No vencimento você pode renovar por outro prazo ou receber o capital de volta — fale com a barbearia.`}</p>`
+    : "";
+  const next = inv.nextDividend
+    ? `<div class="inv-stat"><span>Próximo dividendo</span><b>${moneyBR(inv.nextDividend.amount)}</b><small>até ${fmtDateLongBR(inv.nextDividend.dueDate)}</small></div>`
+    : `<div class="inv-stat"><span>Próximo dividendo</span><b>—</b><small>${active ? "todos os dividendos do prazo já foram pagos" : "investimento encerrado"}</small></div>`;
+  const divs = (inv.dividends || []).map(d => `<li class="inv-div-row">
+      <span><strong>${moneyBR(d.amount)}</strong> · até ${fmtDateShortBR(d.dueDate)}</span>
+      <span class="inv-tag ${d.paid ? "inv-tag-paid" : "inv-tag-due"}">${d.paid ? `Recebido${d.paidOn ? ` em ${fmtDateShortBR(d.paidOn)}` : ""} ✓` : "A receber"}</span>
+    </li>`).join("");
+  box.innerHTML = `<p class="inv-status">${active ? "Investimento ativo" : "Investimento encerrado"} · ${escHtml(inv.name)}</p>
+    <p class="inv-big">${moneyBR(inv.amount)}</p>
+    <p class="muted">${inv.cotas} ${inv.cotas === 1 ? "cota" : "cotas"} de R$ 100 · faixa de ${termLabelBR(inv.termYears)} · ${inv.ratePercent}% ao ano</p>
+    <div class="inv-stats">
+      ${next}
+      <div class="inv-stat"><span>Dividendos já recebidos</span><b>${moneyBR(inv.dividendsReceived)}</b><small>${inv.dividendsPaid} de ${inv.dividendsTotal} dividendos pagos</small></div>
+      <div class="inv-stat"><span>Início do investimento</span><b>${fmtDateShortBR(inv.startDate)}</b></div>
+      <div class="inv-stat"><span>${active ? "Capital volta em" : "Capital devolvido"}</span><b>${fmtDateShortBR(inv.capitalReturnedOn || inv.endDate)}</b><small>${active ? `${moneyBR(inv.amount)} no fim do prazo de ${termLabelBR(inv.termYears)}` : `${moneyBR(inv.amount)} devolvidos`}</small></div>
+    </div>
+    ${warn}
+    ${divs ? `<h3 class="inv-div-title">Seus dividendos</h3><ul class="inv-div-list">${divs}</ul>` : ""}`;
+}
+
 /* ---------- início ---------- */
 (function init(){
   if (!apiConfigured()) $("noApi").classList.remove("hidden");

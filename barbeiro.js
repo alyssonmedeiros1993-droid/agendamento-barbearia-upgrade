@@ -177,6 +177,7 @@ async function loadStaff(){
   if (membersR.ok) renderMembers(membersR.data.members || []);
   else { const ml = $("membersList"); if (ml) ml.innerHTML = `<p class="muted">Não consegui carregar os sócios agora.</p>`; }
   refreshCaixa();
+  loadInvestor();
 }
 async function apiWithRetry(action, payload){
   try { return { ok: true, data: await api(action, payload) }; }
@@ -614,6 +615,365 @@ function renderDaySheet(appts, blocks){
   const due = appts.filter(a => a.status === "agendado" && a.reminderMinutes);
   rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(reminderText(a))}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
 }
+
+/* ---------- Sócio Investidor (v9): setor do administrador ----------
+   Mesmo padrão de token do admin/caixa. Valores em REAIS (o backend
+   público devolve reais, não centavos). O capital e os dividendos NÃO
+   entram no caixa — são pagos por Pix direto ao investidor. */
+const MONTHS_LONG = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function moneyBR(v){ return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function fmtDateLongBR(iso){
+  if (!iso) return "—";
+  const p = String(iso).split("-");
+  return `${Number(p[2])} de ${MONTHS_LONG[Number(p[1]) - 1]} de ${p[0]}`;
+}
+function invDaysBetween(a, b){
+  const pa = String(a).split("-").map(Number), pb = String(b).split("-").map(Number);
+  const da = new Date(pa[0], pa[1] - 1, pa[2]), db = new Date(pb[0], pb[1] - 1, pb[2]);
+  return Math.round((db - da) / 86400000);
+}
+function invAddYears(iso, n){
+  const p = String(iso).split("-").map(Number);
+  return localToday(new Date(p[0] + n, p[1] - 1, p[2]));
+}
+function invTermLabel(years){ return years === 1 ? "1 ano" : years + " anos"; }
+function invRateFor(years){ return { 1: 20, 2: 25, 5: 30 }[Number(years)] || 0; }
+function invQuarterly(amount, rate){ return Math.round(Number(amount) * rate / 100 / 4 * 100) / 100; }
+function invWaLink(phone, name){
+  const d = onlyDigits(phone);
+  if (d.length < 10) return null;
+  const full = d.startsWith("55") ? d : "55" + d;
+  return `https://wa.me/${full}?text=${encodeURIComponent(`Olá, ${name}! Aqui é da Barbearia Upgrade, sobre o seu Sócio Investidor.`)}`;
+}
+const invState = {
+  filter: "apagar", term: 2, settings: null, investors: [], dividends: [],
+  totalCaptado: 0, renewPhone: null, renewTerm: 2, returnPhone: null, deletePhone: null,
+};
+if ($("invStart") && !$("invStart").value) $("invStart").value = localToday();
+async function loadInvestor(){
+  if (!state.staffToken) return;
+  invState.renewPhone = null; invState.returnPhone = null; invState.deletePhone = null;
+  const [invR, divR, setR] = await Promise.all([
+    apiWithRetry("listInvestors", { token: state.staffToken }),
+    apiWithRetry("listDividends", { token: state.staffToken }),
+    apiWithRetry("getInvestorSettings", { token: state.staffToken }),
+  ]);
+  if (!invR.ok || !divR.ok || !setR.ok){
+    const el = $("investorMsg");
+    if (el) el.textContent = "Não consegui carregar o Sócio Investidor agora. Toque em Hoje para tentar de novo.";
+    return;
+  }
+  invState.investors = invR.data.investors || [];
+  invState.dividends = divR.data.dividends || [];
+  invState.totalCaptado = invR.data.totalCaptado || 0;
+  invState.settings = setR.data;
+  renderInvestorAll();
+}
+function renderInvestorAll(){
+  renderInvestorSummary();
+  renderInvestorAlerts();
+  renderInvestors();
+  renderInvestorDividends();
+  renderInvestorSettings();
+}
+function renderInvestorSummary(){
+  const el = $("investorSummary"); if (!el) return;
+  const active = invState.investors.filter(i => i.status === "ativo");
+  const unpaid = invState.dividends.filter(d => !d.paid).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  const nextDate = unpaid.length ? unpaid[0].dueDate : null;
+  const nextTotal = nextDate ? unpaid.filter(d => d.dueDate === nextDate).reduce((s, d) => s + (Number(d.amount) || 0), 0) : 0;
+  const s = invState.settings;
+  el.innerHTML = `<div class="kv"><span>Total captado (investimentos ativos)</span><b>${moneyBR(invState.totalCaptado)}</b></div>
+    <div class="kv"><span>Investidores ativos</span><b>${active.length}</b></div>
+    <div class="kv"><span>Próximo trimestre a pagar</span><b>${nextDate ? moneyBR(nextTotal) + " · até " + fmtDateBR(nextDate) : "—"}</b></div>
+    <div class="kv"><span>Teto do programa</span><b>${s && s.capTotal > 0 ? moneyBR(s.capTotal) : "Sem teto"}</b></div>`;
+  const pd = $("investorPayDay");
+  if (pd) pd.textContent = String(s ? s.payDay : 10);
+}
+function renderInvestorAlerts(){
+  const el = $("investorAlerts"); if (!el) return;
+  const today = localToday();
+  const overdue = invState.dividends.filter(d => !d.paid && String(d.dueDate) < today);
+  const expiring = invState.investors.filter(i => i.status === "ativo" && i.endDate && invDaysBetween(today, i.endDate) <= 90);
+  if (!overdue.length && !expiring.length){ el.innerHTML = ""; return; }
+  const items = overdue.map(d => `<li>Dividendo de ${moneyBR(d.amount)} de ${esc(d.name)} venceu em ${fmtDateBR(d.dueDate)} e ainda não foi pago.</li>`).join("")
+    + expiring.map(i => {
+      const days = invDaysBetween(today, i.endDate);
+      return `<li>${days < 0
+        ? `Prazo de ${esc(i.name)} venceu em ${fmtDateBR(i.endDate)}: renove por outro prazo ou devolva os ${moneyBR(i.amount)}.`
+        : `Prazo de ${esc(i.name)} vence em ${fmtDateBR(i.endDate)} (${days} ${days === 1 ? "dia" : "dias"}): prepare a renovação ou a devolução dos ${moneyBR(i.amount)}.`}</li>`;
+    }).join("");
+  el.innerHTML = `<div class="inv-alert"><h3>⚠ Alertas</h3><ul>${items}</ul></div>`;
+}
+function investorStatusTag(inv){
+  const today = localToday();
+  if (inv.status === "encerrado") return { cls: "tag-fechado", label: "Encerrado" };
+  const days = inv.endDate ? invDaysBetween(today, inv.endDate) : null;
+  if (days !== null && days < 0) return { cls: "tag-bad", label: `Prazo vencido há ${Math.abs(days)} ${Math.abs(days) === 1 ? "dia" : "dias"}` };
+  if (days !== null && days <= 90) return { cls: "tag-warn", label: `Vence em ${days} ${days === 1 ? "dia" : "dias"}` };
+  return { cls: "tag-ok", label: "Ativo" };
+}
+function renderInvestors(){
+  const el = $("investorsList"); if (!el) return;
+  const active = invState.investors.filter(i => i.status === "ativo");
+  const closed = invState.investors.filter(i => i.status === "encerrado");
+  if (!invState.investors.length){
+    el.innerHTML = `<p class="muted">Nenhum investimento cadastrado ainda. Toque em “+ Novo investimento” depois do contrato assinado e do pagamento confirmado.</p>`;
+    return;
+  }
+  el.innerHTML = (active.length ? active.map(investorCardHtml).join("") : "")
+    + (closed.length ? `<h4 class="muted" style="margin-top:14px">Encerrados (capital devolvido)</h4>` + closed.map(investorCardHtml).join("") : "");
+  wireInvestorCards(el);
+}
+function investorCardHtml(inv){
+  const tag = investorStatusTag(inv);
+  const wa = invWaLink(inv.phone, inv.name);
+  const next = inv.nextDividend
+    ? `<b>${moneyBR(inv.nextDividend.amount)}</b><small>até ${fmtDateBR(inv.nextDividend.dueDate)}</small>`
+    : `<b>—</b><small>nenhum a pagar</small>`;
+  let html = `<div class="inv-card">
+    <div class="inv-card-head"><b>${esc(inv.name)}</b> <span class="tag ${tag.cls}">${tag.label}</span><br>
+      <span class="muted small">WhatsApp ${fmtPhone(inv.phone)} · início ${fmtDateBR(inv.startDate)} · vencimento ${fmtDateBR(inv.endDate)}${inv.status === "encerrado" && inv.capitalReturnedOn ? ` · capital devolvido em ${fmtDateBR(inv.capitalReturnedOn)}` : ""}</span></div>
+    <div class="inv-stats">
+      <div class="inv-stat"><span>Investido</span><b>${moneyBR(inv.amount)}</b><small>${inv.cotas} ${inv.cotas === 1 ? "cota" : "cotas"}</small></div>
+      <div class="inv-stat"><span>Faixa</span><b>${invTermLabel(inv.termYears)}</b><small>${inv.ratePercent}% ao ano</small></div>
+      <div class="inv-stat"><span>Próximo dividendo</span>${next}</div>
+      <div class="inv-stat"><span>Já recebeu</span><b>${moneyBR(inv.dividendsReceived)}</b><small>${inv.dividendsPaid} de ${inv.dividendsTotal} dividendos</small></div>
+    </div>
+    <div class="member-actions" style="margin-top:10px">
+      ${wa ? `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      ${inv.status === "ativo" ? `<button class="btn btn-ghost" type="button" data-renew="${inv.phone}">Renovar</button>
+      <button class="btn btn-ghost" type="button" data-return="${inv.phone}">Devolver capital</button>` : ""}
+      <button class="btn btn-danger" type="button" data-delete="${inv.phone}">Apagar cadastro</button>
+    </div>`;
+  if (invState.renewPhone === inv.phone && inv.status === "ativo"){
+    const rt = invState.renewTerm, rr = invRateFor(rt);
+    html += `<div class="edit-panel"><p><b>Renovar por qual prazo?</b> O novo ciclo começa no vencimento atual (${fmtDateBR(inv.endDate)}), na faixa do novo prazo, e os dividendos do novo ciclo são gerados na hora.</p>
+      <div class="btn-row term-picker" data-renew-picker="${inv.phone}">
+        ${[1, 2, 5].map(t => `<button class="btn ${t === rt ? "btn-gold" : "btn-ghost"} term-btn" type="button" data-term="${t}">${invTermLabel(t)} · ${invRateFor(t)}% ao ano</button>`).join("")}
+      </div>
+      <p class="sub">Dividendo trimestral de <b>${moneyBR(invQuarterly(inv.amount, rr))}</b> · capital de volta em <b>${fmtDateBR(invAddYears(inv.endDate, rt))}</b>.</p>
+      <div class="btn-row"><button class="btn btn-gold" type="button" data-renew-confirm="${inv.phone}">Confirmar renovação</button>
+      <button class="btn btn-ghost" type="button" data-renew-cancel="${inv.phone}">Cancelar</button></div></div>`;
+  }
+  if (invState.returnPhone === inv.phone && inv.status === "ativo"){
+    html += `<div class="edit-panel"><p><b>Você já devolveu os ${moneyBR(inv.amount)} de ${esc(inv.name)} no Pix?</b> Confirmando, o investimento é encerrado. O capital é pago direto ao investidor e não entra no caixa da barbearia.</p>
+      <div class="btn-row"><button class="btn btn-gold" type="button" data-return-confirm="${inv.phone}">Sim, já devolvi o capital</button>
+      <button class="btn btn-ghost" type="button" data-return-cancel="${inv.phone}">Ainda não</button></div></div>`;
+  }
+  if (invState.deletePhone === inv.phone){
+    html += `<div class="edit-panel"><p style="color:var(--danger)"><b>Apagar o cadastro de investimento de ${esc(inv.name)} e todos os dividendos dele?</b> Isso é só para corrigir cadastro errado. Se algum dividendo já foi pago, o sistema recusa — o caminho é devolver o capital.</p>
+      <div class="btn-row"><button class="btn btn-danger" type="button" data-delete-confirm="${inv.phone}">Apagar cadastro</button>
+      <button class="btn btn-ghost" type="button" data-delete-cancel="${inv.phone}">Cancelar</button></div></div>`;
+  }
+  return html + `</div>`;
+}
+function wireInvestorCards(el){
+  el.querySelectorAll("button[data-renew]").forEach(b => b.addEventListener("click", () => {
+    invState.renewPhone = invState.renewPhone === b.dataset.renew ? null : b.dataset.renew;
+    invState.renewTerm = 2; renderInvestors();
+  }));
+  el.querySelectorAll("button[data-return]").forEach(b => b.addEventListener("click", () => {
+    invState.returnPhone = invState.returnPhone === b.dataset.return ? null : b.dataset.return;
+    renderInvestors();
+  }));
+  el.querySelectorAll("button[data-delete]").forEach(b => b.addEventListener("click", () => {
+    invState.deletePhone = invState.deletePhone === b.dataset.delete ? null : b.dataset.delete;
+    renderInvestors();
+  }));
+  el.querySelectorAll("[data-renew-picker] .term-btn").forEach(b => b.addEventListener("click", () => {
+    invState.renewTerm = Number(b.dataset.term); renderInvestors();
+  }));
+  el.querySelectorAll("button[data-renew-confirm]").forEach(b => b.addEventListener("click", async () => {
+    const phone = b.dataset.renewConfirm;
+    b.disabled = true;
+    try {
+      const r = await api("renewInvestor", { token: state.staffToken, phone, termYears: invState.renewTerm });
+      invState.renewPhone = null;
+      $("investorNotice").textContent = `Investimento de ${r.investor.name} renovado: novo ciclo de ${invTermLabel(r.investor.termYears)} a ${r.investor.ratePercent}% ao ano, capital de volta em ${fmtDateBR(r.investor.endDate)}.`;
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  el.querySelectorAll("button[data-renew-cancel]").forEach(b => b.addEventListener("click", () => { invState.renewPhone = null; renderInvestors(); }));
+  el.querySelectorAll("button[data-return-confirm]").forEach(b => b.addEventListener("click", async () => {
+    const phone = b.dataset.returnConfirm;
+    b.disabled = true;
+    try {
+      const r = await api("returnCapital", { token: state.staffToken, phone });
+      invState.returnPhone = null;
+      $("investorNotice").textContent = r.alreadyReturned
+        ? "O capital desse investidor já estava marcado como devolvido — nada foi duplicado."
+        : `Capital de ${moneyBR(r.investor.amount)} de ${r.investor.name} marcado como devolvido e investimento encerrado.`;
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  el.querySelectorAll("button[data-return-cancel]").forEach(b => b.addEventListener("click", () => { invState.returnPhone = null; renderInvestors(); }));
+  el.querySelectorAll("button[data-delete-confirm]").forEach(b => b.addEventListener("click", async () => {
+    const phone = b.dataset.deleteConfirm;
+    b.disabled = true;
+    try {
+      await api("deleteInvestor", { token: state.staffToken, phone });
+      invState.deletePhone = null;
+      $("investorNotice").textContent = "Cadastro de investimento apagado, com os dividendos dele.";
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  el.querySelectorAll("button[data-delete-cancel]").forEach(b => b.addEventListener("click", () => { invState.deletePhone = null; renderInvestors(); }));
+}
+function renderInvestorDividends(){
+  const el = $("investorDividends"); if (!el) return;
+  document.querySelectorAll("#investorDivFilters button").forEach(b => {
+    b.classList.toggle("btn-gold", b.dataset.filter === invState.filter);
+    b.classList.toggle("btn-ghost", b.dataset.filter !== invState.filter);
+  });
+  const visible = invState.dividends.filter(d =>
+    invState.filter === "apagar" ? !d.paid : invState.filter === "pagos" ? d.paid : true);
+  if (!visible.length){
+    el.innerHTML = `<p class="muted">${invState.filter === "apagar" ? "Nenhum dividendo a pagar." : invState.filter === "pagos" ? "Nenhum dividendo pago ainda." : "Nenhum dividendo gerado ainda."}</p>`;
+    return;
+  }
+  const groups = new Map();
+  for (const d of visible){
+    const g = groups.get(d.dueDate) || [];
+    g.push(d); groups.set(d.dueDate, g);
+  }
+  const today = localToday();
+  el.innerHTML = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dueDate, rows]) => {
+    const total = rows.reduce((s, d) => s + (Number(d.amount) || 0), 0);
+    const unpaid = rows.filter(d => !d.paid).reduce((s, d) => s + (Number(d.amount) || 0), 0);
+    const vencido = dueDate < today && unpaid > 0;
+    return `<div class="card" style="margin-bottom:.75rem">
+      <div class="kv"><span><b>Até ${fmtDateLongBR(dueDate)}</b>${vencido ? " · vencido" : ""}</span>
+      <b>${unpaid > 0 ? `A pagar neste trimestre: ${moneyBR(unpaid)}` : `Total do trimestre: ${moneyBR(total)} · tudo pago ✓`}</b></div>
+      ${rows.map(d => `<div class="kv"><span><b>${esc(d.name)}</b> · ${fmtPhone(d.phone)}<br><span class="muted small">${moneyBR(d.amount)}${d.paid ? ` · pago${d.paidOn ? ` em ${fmtDateBR(d.paidOn)}` : ""} ✓` : vencido ? " · vencido, a pagar" : " · a pagar"}</span></span>
+        ${d.paid
+          ? `<button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" data-undo="${d.id}">Desfazer</button>`
+          : `<button class="btn btn-gold" style="width:auto;padding:6px 12px" type="button" data-pay="${d.id}">Marcar pago no Pix</button>`}</div>`).join("")}
+    </div>`;
+  }).join("");
+  el.querySelectorAll("button[data-pay]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Já fez o Pix? Toque de novo para confirmar"; return; }
+    b.disabled = true;
+    try {
+      const r = await api("markDividendPaid", { token: state.staffToken, id: b.dataset.pay, paid: true });
+      $("investorNotice").textContent = r.alreadyPaid
+        ? "Esse dividendo já estava marcado como pago — nada foi duplicado."
+        : "Dividendo marcado como pago no Pix.";
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  el.querySelectorAll("button[data-undo]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Toque de novo para desfazer"; return; }
+    b.disabled = true;
+    try {
+      await api("markDividendPaid", { token: state.staffToken, id: b.dataset.undo, paid: false });
+      $("investorNotice").textContent = "Pagamento do dividendo desfeito: voltou para “a pagar”.";
+      loadInvestor();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+}
+function renderInvestorSettings(){
+  const s = invState.settings; if (!s) return;
+  const minEl = $("invSetMin"), capEl = $("invSetCap"), dayEl = $("invSetDay");
+  if (minEl && document.activeElement !== minEl) minEl.value = s.minAmount;
+  if (capEl && document.activeElement !== capEl) capEl.value = s.capTotal > 0 ? s.capTotal : "";
+  if (dayEl && document.activeElement !== dayEl) dayEl.value = s.payDay;
+  updateInvestorCreatePreview();
+}
+/* ---------- cadastro de investimento (só o administrador) ---------- */
+function updateInvestorCreatePreview(){
+  const hint = $("invAmountHint"), prev = $("invPreview");
+  if (!hint || !prev) return;
+  const amount = Number(String($("invAmount").value).replace(",", "."));
+  const min = invState.settings ? invState.settings.minAmount : 500;
+  const payDay = invState.settings ? invState.settings.payDay : 10;
+  const cotas = Number.isFinite(amount) && amount > 0 ? Math.round(amount / 100) : 0;
+  hint.textContent = `Múltiplo de R$ 100 · mínimo de R$ ${min}${cotas > 0 ? ` · ${cotas} ${cotas === 1 ? "cota" : "cotas"}` : ""}`;
+  const start = $("invStart").value || localToday();
+  const rate = invRateFor(invState.term);
+  prev.innerHTML = `Dividendo trimestral: <b>${moneyBR(invQuarterly(amount || 0, rate))}</b> · 4 vezes por ano, até o dia ${payDay} de março, junho, setembro e dezembro (primeiro dividendo cheio na próxima data após o início).<br>
+    Capital de volta em <b>${fmtDateBR(invAddYears(start, invState.term))}</b>, no fim do prazo de ${invTermLabel(invState.term)}.`;
+}
+$("btnInvestorNew").addEventListener("click", () => {
+  const panel = $("investorCreate");
+  const opening = panel.classList.contains("hidden");
+  panel.classList.toggle("hidden");
+  $("btnInvestorNew").textContent = opening ? "Fechar cadastro" : "+ Novo investimento";
+  if (opening){
+    if (!$("invStart").value) $("invStart").value = localToday();
+    $("invCreateError").textContent = "";
+    updateInvestorCreatePreview();
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});
+$("btnInvestorCreateCancel").addEventListener("click", () => {
+  $("investorCreate").classList.add("hidden");
+  $("btnInvestorNew").textContent = "+ Novo investimento";
+});
+document.querySelectorAll("#invTermPicker .term-btn").forEach(b => b.addEventListener("click", () => {
+  invState.term = Number(b.dataset.term);
+  document.querySelectorAll("#invTermPicker .term-btn").forEach(x => {
+    x.classList.toggle("btn-gold", Number(x.dataset.term) === invState.term);
+    x.classList.toggle("btn-ghost", Number(x.dataset.term) !== invState.term);
+  });
+  updateInvestorCreatePreview();
+}));
+["invAmount", "invStart"].forEach(id => $(id).addEventListener("input", updateInvestorCreatePreview));
+$("invCpf").addEventListener("input", e => {
+  let d = onlyDigits(e.target.value).slice(0, 11);
+  if (d.length > 9) d = d.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, "$1.$2.$3-$4");
+  else if (d.length > 6) d = d.replace(/(\d{3})(\d{3})(\d{0,3})/, "$1.$2.$3");
+  else if (d.length > 3) d = d.replace(/(\d{3})(\d{0,3})/, "$1.$2");
+  e.target.value = d;
+});
+$("btnInvestorCreate").addEventListener("click", async () => {
+  const errEl = $("invCreateError");
+  const name = $("invName").value.trim();
+  const phone = onlyDigits($("invPhone").value);
+  const cpf = onlyDigits($("invCpf").value);
+  const amount = Number(String($("invAmount").value).replace(",", "."));
+  const start = $("invStart").value;
+  const min = invState.settings ? invState.settings.minAmount : 500;
+  if (!name){ errEl.textContent = "Informe o nome do investidor."; return; }
+  if (phone.length < 10){ errEl.textContent = "Informe o WhatsApp do investidor, com DDD."; return; }
+  if (!Number.isFinite(amount) || amount <= 0 || amount % 100 !== 0){ errEl.textContent = "O valor precisa ser múltiplo de R$ 100 (1 cota = R$ 100): ex. 500, 1000, 5000."; return; }
+  if (amount < min){ errEl.textContent = `O investimento mínimo é ${moneyBR(min)} (${min / 100} cotas).`; return; }
+  if (cpf && cpf.length !== 11){ errEl.textContent = "CPF inválido. Confira os 11 dígitos (ou deixe em branco)."; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)){ errEl.textContent = "Informe a data de início do investimento."; return; }
+  errEl.textContent = "";
+  const btn = $("btnInvestorCreate");
+  btn.disabled = true; btn.textContent = "Cadastrando…";
+  try {
+    const r = await api("createInvestor", { token: state.staffToken, phone, name, cpf, amount, termYears: invState.term, startDate: start });
+    $("investorCreate").classList.add("hidden");
+    $("btnInvestorNew").textContent = "+ Novo investimento";
+    $("invName").value = ""; $("invPhone").value = ""; $("invCpf").value = ""; $("invAmount").value = "500";
+    $("investorNotice").textContent = `Investimento de ${r.investor.name} cadastrado: ${moneyBR(r.investor.amount)} (${r.investor.cotas} cotas), ${invTermLabel(r.investor.termYears)} a ${r.investor.ratePercent}% ao ano, capital de volta em ${fmtDateBR(r.investor.endDate)}. Os dividendos trimestrais já estão gerados abaixo.`;
+    loadInvestor();
+  } catch (e){ errEl.textContent = "Erro: " + e.message; }
+  btn.disabled = false; btn.textContent = "Cadastrar investimento";
+});
+document.querySelectorAll("#investorDivFilters button").forEach(b => b.addEventListener("click", () => {
+  invState.filter = b.dataset.filter;
+  renderInvestorDividends();
+}));
+$("btnInvestorSettings").addEventListener("click", async () => {
+  const msg = $("investorMsg");
+  const min = Number(String($("invSetMin").value).replace(",", "."));
+  const capRaw = String($("invSetCap").value || "").trim();
+  const cap = capRaw === "" ? 0 : Number(capRaw.replace(",", "."));
+  const day = Number($("invSetDay").value);
+  if (!Number.isFinite(min) || min < 100 || min % 100 !== 0){ msg.textContent = "O valor mínimo precisa ser múltiplo de R$ 100, a partir de R$ 100."; return; }
+  if (!Number.isFinite(cap) || cap < 0){ msg.textContent = "O teto não pode ser negativo. Deixe vazio ou 0 para sem teto."; return; }
+  if (!Number.isInteger(day) || day < 1 || day > 28){ msg.textContent = "O dia do pagamento precisa ser de 1 a 28."; return; }
+  msg.textContent = "Salvando…";
+  try {
+    const r = await api("updateInvestorSettings", { token: state.staffToken, minAmount: min, capTotal: cap, payDay: day });
+    msg.textContent = `Configurações do Sócio Investidor salvas: mínimo de ${moneyBR(r.minAmount)}, ${r.capTotal > 0 ? `teto de ${moneyBR(r.capTotal)}` : "sem teto total"}, dividendos até o dia ${r.payDay} de março, junho, setembro e dezembro.`;
+    loadInvestor();
+  } catch (e){ msg.textContent = "Erro: " + e.message; }
+});
 
 /* ---------- início ---------- */
 (function init(){

@@ -80,7 +80,7 @@
       }
       .hero-banner figcaption p { margin: .375rem 0 0; font-size: .875rem; font-weight: 500; color: #e8dfc8; }
       .pill-nav {
-        margin-top: 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: .25rem;
+        margin-top: 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem;
         border: 1px solid var(--border); background: var(--surface);
         border-radius: 999px; padding: .25rem;
       }
@@ -410,7 +410,7 @@
 .card h3 { margin: 1rem 0 .5rem; font-family: "Archivo", system-ui, sans-serif; font-size: 1.05rem; font-weight: 800; }
 .card .sub { color: var(--dim); font-size: .92rem; margin: 0 0 .6rem; }
 .card label { display: block; font-weight: 600; font-size: .95rem; margin: .8rem 0 .4rem; }
-.card input[type="text"], .card input[type="tel"], .card input[type="date"], .card input[type="password"] {
+.card input[type="text"], .card input[type="tel"], .card input[type="date"], .card input[type="password"], .card input[type="number"] {
   width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
 }
@@ -575,3 +575,93 @@
 #caixaCard input[type="month"]:focus { outline: none; border-color: var(--accent); }
 #caixaCard .vip-banner { margin-top: .9rem; }
 .vip-first { background: var(--gold-soft); border-radius: var(--radius); padding-left: .6rem; padding-right: .6rem; }
+
+/* ---------- Sócio Investidor (página pública, v9) ----------
+   Mesmos tokens do cartão. Nada acima foi alterado. */
+.investor {
+  margin-top: 1.25rem; background: var(--gold-soft);
+  border-radius: var(--radius); padding: 1.1rem 1rem 1.25rem;
+}
+.investor h2 {
+  margin: 0; font-family: "Archivo", system-ui, sans-serif;
+  font-size: 1.25rem; font-weight: 800; line-height: 1.2;
+}
+.investor-invite { margin: .9rem 0 0; }
+.investor-invite a { color: var(--accent-strong); font-weight: 800; }
+.tier-chips {
+  list-style: none; margin: .9rem 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; text-align: center;
+}
+.tier-chips li { background: var(--surface); border-radius: var(--radius); padding: .7rem .4rem; }
+.tier-chips span { display: block; font-size: .75rem; font-weight: 600; color: var(--dim); }
+.tier-chips strong {
+  display: block; margin-top: .15rem; font-family: "Archivo", system-ui, sans-serif;
+  font-size: 1.05rem; font-weight: 800; color: var(--accent-strong);
+}
+.investor .btn-whats { margin-top: 1rem; }
+#investorPanel { margin-top: 1rem; }
+#investorPanel label { display: block; font-weight: 600; font-size: .95rem; margin: .8rem 0 .4rem; }
+#investorPanel input[type="tel"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+}
+#investorPanel input:focus { outline: none; border-color: var(--accent); }
+#investorResult { margin-top: .9rem; }
+#investorResult .btn { width: 100%; margin-top: .6rem; }
+.investor-disclaimer {
+  margin: 1rem 0 0; padding: .85rem 1rem; font-size: .9rem; line-height: 1.5;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); color: var(--dim);
+}
+.investor-disclaimer strong { color: var(--ink); }
+.inv-status { font-weight: 700; color: var(--green); margin: 0 0 .2rem; }
+.inv-big {
+  margin: 0; font-family: "Archivo", system-ui, sans-serif;
+  font-size: 2.25rem; font-weight: 800; line-height: 1.1; color: var(--accent-strong);
+}
+.inv-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .9rem; }
+.inv-stat { background: var(--surface); border-radius: var(--radius); padding: .7rem .8rem; }
+.inv-stat span { display: block; font-size: .75rem; font-weight: 600; color: var(--dim); }
+.inv-stat b {
+  display: block; margin-top: .15rem; font-family: "Archivo", system-ui, sans-serif;
+  font-size: 1.15rem; font-weight: 800; line-height: 1.25;
+}
+.inv-stat small { display: block; font-size: .8rem; color: var(--dim); margin-top: .1rem; line-height: 1.35; }
+.inv-div-title { margin: 1rem 0 .5rem; font-family: "Archivo", system-ui, sans-serif; font-size: 1.05rem; font-weight: 800; }
+.inv-div-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.inv-div-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem;
+  background: var(--surface); border-radius: var(--radius); padding: .7rem .85rem; font-size: .92rem;
+}
+.inv-div-row > span:first-child { flex: 1; min-width: 160px; }
+.inv-tag {
+  font-size: .75rem; font-weight: 800; border-radius: 999px; padding: .2rem .65rem; white-space: nowrap;
+}
+.inv-tag-paid { background: var(--green-soft); color: var(--green); }
+.inv-tag-due { background: var(--gold-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ---------- Sócio Investidor no administrativo (barbeiro.html) ---------- */
+.inv-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: .9rem 1rem; margin-bottom: .75rem;
+}
+.inv-card-head { font-size: .95rem; line-height: 1.45; }
+.inv-card-head > b { font-size: 1.05rem; }
+.inv-alert {
+  margin-top: .9rem; padding: .9rem 1rem; background: var(--gold-soft);
+  border: 1px solid rgba(201,163,92,.55); border-radius: var(--radius);
+}
+.inv-alert h3 { margin: 0 0 .4rem; font-family: "Archivo", system-ui, sans-serif; font-size: 1rem; font-weight: 800; color: var(--accent-strong); }
+.inv-alert ul { margin: 0; padding-left: 1.1rem; font-size: .92rem; font-weight: 600; display: grid; gap: .35rem; }
+.term-picker .term-btn { flex: 1; }
+.term-picker .term-btn.btn-gold { box-shadow: none; }
+.inv-preview {
+  margin-top: .8rem; padding: .85rem 1rem; font-size: .92rem; line-height: 1.5;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.inv-preview b { color: var(--accent-strong); }
+#investorCreate input[type="number"], #investorCard input[type="number"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+}
+#investorCreate input[type="number"]:focus, #investorCard input[type="number"]:focus { outline: none; border-color: var(--accent); }
+#investorDivFilters .btn { flex: 0 1 auto; padding: .55rem 1rem; font-size: .88rem; min-height: 2.4rem; }

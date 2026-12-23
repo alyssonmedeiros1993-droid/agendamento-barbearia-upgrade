@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261222e" />
+    <link rel="stylesheet" href="styles.css?v=20261223e" />
   </head>
   <body>
     <header class="wrap site-head">
@@ -39,6 +39,10 @@
         <a href="#socio">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.6 10H4.6z"/></svg>
           Sócio Upgrade
+        </a>
+        <a href="#investidor">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          Investidor
         </a>
       </nav>
       <ul class="hero-meta">
@@ -233,6 +237,35 @@
         </div>
       </section>
 
+      <section id="investidor" aria-labelledby="investidor-title">
+        <div class="investor">
+          <div class="socio-head">
+            <span class="crown-badge" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+            </span>
+            <div>
+              <h2 id="investidor-title">Sócio Investidor</h2>
+              <p>Investimento do cliente da barbearia, com dividendo todo trimestre. Quem já investiu acompanha aqui.</p>
+            </div>
+          </div>
+          <p class="investor-invite">Quer investir na barbearia? Fale com o barbeiro no balcão ou no <a href="#" id="investorWaLink" target="_blank" rel="noopener">WhatsApp</a>.</p>
+          <ul class="tier-chips" aria-label="Faixas do Sócio Investidor">
+            <li><span>1 ano</span><strong>20% ao ano</strong></li>
+            <li><span>2 anos</span><strong>25% ao ano</strong></li>
+            <li><span>5 anos</span><strong>30% ao ano</strong></li>
+          </ul>
+          <button class="btn btn-gold btn-whats" id="btnInvestorToggle" type="button" aria-expanded="false">Meu investimento</button>
+          <div id="investorPanel" class="hidden">
+            <label for="invPhone">Seu WhatsApp (só números)</label>
+            <input id="invPhone" type="tel" inputmode="numeric" placeholder="(84) 99999-9999" />
+            <button class="btn btn-gold btn-whats" id="btnInvestor" type="button">Ver meu investimento</button>
+            <p class="field-error" id="invError"></p>
+            <div id="investorResult"></div>
+            <p class="investor-disclaimer"><strong>O investidor não vira sócio da empresa.</strong> É um contrato particular de investimento: sem voto, sem gestão e sem parte no lucro além do combinado — só o dividendo trimestral e o capital de volta no fim do prazo escolhido. Não é ação nem depósito em banco.</p>
+          </div>
+        </div>
+      </section>
+
       <div class="info">
         <div class="info-card">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
@@ -285,6 +318,6 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261222e"></script>
+    <script src="app.js?v=20261223e"></script>
   </body>
 </html>
