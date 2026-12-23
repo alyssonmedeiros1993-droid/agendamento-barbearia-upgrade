@@ -13,10 +13,16 @@ const SERVICE_LABEL = {
   corte: "Corte", barba: "Barba", combo: "Combo corte + barba",
   sobrancelha: "Sobrancelha", progressiva: "Progressiva",
 };
+const METHOD_LABEL = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", outro: "Outro" };
+const METHOD_IDS = ["pix", "dinheiro", "cartao", "outro"];
 
 const state = {
   staffToken: sessionStorage.getItem("upgrade_staff_token") || "",
   staffDate: localToday(),
+  caixaDate: localToday(),
+  caixaMonth: localToday().slice(0, 7),
+  membersFilter: "todos",
+  editingMemberPhone: "",
 };
 /* Data de HOJE no horário local (Fortaleza, UTC-3). Nunca usar
    new Date().toISOString() aqui: depois das 21h ele já é o dia
@@ -38,14 +44,15 @@ function addMinutes(hhmm, min){
   const t = h * 60 + m + min;
   return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
 }
-/* Texto do lembrete ao cliente: só o serviço e a hora, sem preço, e
-   deixando claro que é automático. Combo vira "corte + barba". */
+/* Texto do lembrete ao cliente: nome, serviço e hora, sem preço;
+   "daqui a pouco" + hora do agendamento; "(lembrete automático)"
+   discreto no final. Combo vira "corte + barba". */
 function reminderServicesLabel(services){
   const map = { corte: "corte", barba: "barba", combo: "corte + barba", sobrancelha: "sobrancelha", progressiva: "progressiva" };
   return (services || []).map(s => map[s] || s).join(" + ");
 }
 function reminderText(a){
-  return `Lembrete automático da Barbearia Upgrade: oi, ${a.name}! Você tem ${reminderServicesLabel(a.services)} hoje às ${a.time}. Até já!`;
+  return `${a.name}! Passando pra te lembrar que nosso agendamento de ${reminderServicesLabel(a.services)} é daqui a pouco, às ${a.time}. Até já! (lembrete automático)`;
 }
 function fmtDateBR(iso){
   if (!iso) return "—";
@@ -167,15 +174,9 @@ async function loadStaff(){
     showApiError("Não consegui carregar a agenda agora. Toque em Hoje para tentar de novo.");
     renderUpcoming(null);
   }
-  if (membersR.ok){
-    const ml = $("membersList");
-    ml.innerHTML = (membersR.data.members || []).map(m => {
-      const venc = m.expiresOn ? `vence ${fmtDateBR(m.expiresOn)}` : "sem vencimento";
-      const falta = (m.daysLeft !== null && m.daysLeft !== undefined) ? (m.daysLeft >= 0 ? ` · faltam ${m.daysLeft} dia${m.daysLeft === 1 ? "" : "s"}` : ` · vencido há ${-m.daysLeft} dia${m.daysLeft === -1 ? "" : "s"}`) : "";
-      const renov = m.earlyRenewal ? ` · renovação R$ ${m.renewalFee}` : "";
-      return `<div class="kv"><span>${m.name} ${m.isMember ? "👑" : ""}<br><span class="muted small">${fmtPhone(m.phone)} · ${venc}${falta} · economizou ${money(m.savedThisYear || 0)} esse ano${renov}</span></span><span>${m.feePending ? "Aguardando Pix" : "Ativo"}</span></div>`;
-    }).join("") || `<p class="muted">Nenhum sócio ainda.</p>`;
-  }
+  if (membersR.ok) renderMembers(membersR.data.members || []);
+  else { const ml = $("membersList"); if (ml) ml.innerHTML = `<p class="muted">Não consegui carregar os sócios agora.</p>`; }
+  refreshCaixa();
 }
 async function apiWithRetry(action, payload){
   try { return { ok: true, data: await api(action, payload) }; }
@@ -185,6 +186,216 @@ async function apiWithRetry(action, payload){
     catch (e2){ return { ok: false, error: e2.message }; }
   }
 }
+/* ---------- setor administrativo: sócios ----------
+   Mesmas regras do aplicativo: ativo = vencimento vigente E anuidade
+   paga. O administrativo NUNCA faz Pix nem renova pagando — só confirma
+   o recebimento e edita as datas (início e vencimento independentes). */
+let membersCache = [];
+function memberStatus(m){
+  if (m.feePending) return "aguardando";
+  if (m.daysLeft !== null && m.daysLeft !== undefined && m.daysLeft < 0) return "vencido";
+  if (m.isMember && m.daysLeft !== null && m.daysLeft !== undefined && m.daysLeft <= 60) return "vencendo";
+  return "ativo";
+}
+const MEMBER_STATUS_LABEL = { aguardando: "Aguardando Pix", vencendo: "Para vencer", vencido: "Vencido", ativo: "Ativo" };
+const MEMBER_STATUS_ORDER = { aguardando: 0, vencendo: 1, vencido: 2, ativo: 3 };
+function renderMembers(members){
+  membersCache = members || [];
+  const ml = $("membersList"); if (!ml) return;
+  const f = state.membersFilter;
+  const filtered = membersCache.filter(m => f === "todos" || memberStatus(m) === f || (f === "vencidos" && memberStatus(m) === "vencido"));
+  const sorted = filtered.slice().sort((a, b) => {
+    const oa = MEMBER_STATUS_ORDER[memberStatus(a)], ob = MEMBER_STATUS_ORDER[memberStatus(b)];
+    if (oa !== ob) return oa - ob;
+    const da = (a.daysLeft === null || a.daysLeft === undefined) ? 9999 : a.daysLeft;
+    const db = (b.daysLeft === null || b.daysLeft === undefined) ? 9999 : b.daysLeft;
+    if (da !== db) return da - db;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  document.querySelectorAll("#memberFilters button").forEach(b => {
+    b.classList.toggle("btn-gold", b.dataset.filter === state.membersFilter);
+    b.classList.toggle("btn-ghost", b.dataset.filter !== state.membersFilter);
+  });
+  if (!sorted.length){ ml.innerHTML = `<p class="muted">Nenhum sócio nesta lista.</p>`; return; }
+  ml.innerHTML = sorted.map(m => {
+    const st = memberStatus(m);
+    const venc = m.expiresOn ? `vence ${fmtDateBR(m.expiresOn)}` : "sem vencimento";
+    const falta = (m.daysLeft !== null && m.daysLeft !== undefined)
+      ? (m.daysLeft >= 0 ? ` · faltam ${m.daysLeft} dia${m.daysLeft === 1 ? "" : "s"}` : ` · vencido há ${-m.daysLeft} dia${m.daysLeft === -1 ? "" : "s"}`)
+      : "";
+    const renov = m.earlyRenewal ? ` · renovação R$ ${m.renewalFee}` : "";
+    return `<div class="member-row">
+      <div class="member-info"><b>${m.name} ${m.isMember ? "👑" : ""}</b>
+        <span class="tag tag-${st}">${MEMBER_STATUS_LABEL[st]}</span><br>
+        <span class="muted small">${fmtPhone(m.phone)} · ${venc}${falta} · economizou ${money(m.savedThisYear || 0)} esse ano${renov}</span></div>
+      <div class="member-actions">
+        ${m.feePending ? `<button class="btn btn-gold" type="button" data-confirm="${m.phone}">Confirmar Pix recebido</button>` : ""}
+        <button class="btn btn-ghost" type="button" data-edit="${m.phone}">Editar datas</button>
+        <button class="btn btn-ghost" type="button" data-wa="${m.phone}">WhatsApp</button>
+      </div></div>`;
+  }).join("");
+  ml.querySelectorAll("button[data-confirm]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Tocar de novo para confirmar o Pix"; return; }
+    b.disabled = true; b.textContent = "Confirmando…";
+    try {
+      const r = await api("confirmMemberPayment", { token: state.staffToken, phone: b.dataset.confirm });
+      $("membersMsg").textContent = r.alreadyConfirmed
+        ? "A anuidade desse sócio já estava confirmada — nada mudou."
+        : "Pix confirmado: sócio ativo por um ano. Confira as datas no cartão dele.";
+      loadStaff();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  ml.querySelectorAll("button[data-edit]").forEach(b => b.addEventListener("click", () => openMemberEdit(b.dataset.edit)));
+  ml.querySelectorAll("button[data-wa]").forEach(b => b.addEventListener("click", () => window.open(`https://wa.me/${onlyDigits(b.dataset.wa)}`, "_blank")));
+}
+document.querySelectorAll("#memberFilters button").forEach(b => b.addEventListener("click", () => {
+  state.membersFilter = b.dataset.filter;
+  renderMembers(membersCache);
+}));
+/* Editar as datas do sócio: início e vencimento independentes (v8, A5).
+   O início vem em branco (manter o atual); o vencimento vem preenchido
+   com o atual. O backend só muda o que for enviado. */
+function openMemberEdit(phone){
+  const m = membersCache.find(x => onlyDigits(x.phone) === onlyDigits(phone));
+  if (!m) return;
+  state.editingMemberPhone = onlyDigits(m.phone);
+  $("memberEditWho").textContent = `${m.name} · ${fmtPhone(m.phone)} — ${MEMBER_STATUS_LABEL[memberStatus(m)]}${m.expiresOn ? ` · vence ${fmtDateBR(m.expiresOn)}` : ""}`;
+  $("meName").value = m.name || "";
+  $("meStart").value = "";
+  $("meExpires").value = m.expiresOn || "";
+  $("memberEditMsg").textContent = "";
+  $("memberEdit").classList.remove("hidden");
+  $("memberEdit").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("btnMemberCancel").addEventListener("click", () => {
+  $("memberEdit").classList.add("hidden");
+  state.editingMemberPhone = "";
+});
+$("btnMemberSave").addEventListener("click", async () => {
+  const msg = $("memberEditMsg");
+  const payload = { token: state.staffToken, phone: state.editingMemberPhone };
+  const name = $("meName").value.trim();
+  if (name) payload.name = name;
+  const start = $("meStart").value;
+  if (start) payload.startDate = start;
+  payload.expiresOn = $("meExpires").value || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.expiresOn) && payload.expiresOn !== ""){ msg.textContent = "Vencimento inválido (use o seletor de data)."; return; }
+  msg.textContent = "Salvando…";
+  try {
+    await api("updateMember", payload);
+    msg.textContent = "Datas salvas.";
+    $("memberEdit").classList.add("hidden");
+    state.editingMemberPhone = "";
+    loadStaff();
+  } catch (e){ msg.textContent = "Erro: " + e.message; }
+});
+
+/* ---------- caixa (mesmo contrato do aplicativo) ----------
+   Abrir com saldo inicial, receber entra sozinho ao marcar a comanda
+   como paga, fechar guarda o total do dia, reabrir corrige. A anuidade
+   do sócio nunca entra no caixa — só comandas. */
+function parseBRL(raw){
+  const s = String(raw || "").trim().replace(/^R\$\s*/i, "");
+  if (!s) return 0;
+  const normalized = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  const v = Number(normalized);
+  return Number.isFinite(v) ? v : NaN;
+}
+function caixaMethodRows(day){
+  return METHOD_IDS.map(id => {
+    const rows = (day.recebimentos || []).filter(r => r.method === id);
+    return { id, count: rows.length, total: rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) };
+  }).filter(r => r.count > 0);
+}
+function renderCaixaDay(day){
+  const st = $("caixaStatus");
+  const pill = day.fechado ? `<span class="tag tag-fechado">Caixa fechado</span>`
+    : day.aberto ? `<span class="tag tag-ok">Caixa aberto</span>`
+    : `<span class="tag tag-warn">Caixa não aberto</span>`;
+  st.innerHTML = `${pill} <span class="muted">${fmtDateBR(day.date)}${day.fechado && day.fechadoTotal !== null ? ` · fechado com ${money(day.fechadoTotal)}` : ""}</span>`;
+  $("caixaTotals").innerHTML = `<div class="kv"><span>Saldo inicial</span><b>${money(day.saldoInicial)}</b></div>
+    <div class="kv"><span>Recebido no dia (${day.countRecebimentos} comanda${day.countRecebimentos === 1 ? "" : "s"})</span><b>${money(day.totalRecebido)}</b></div>
+    <div class="kv"><span>Total no caixa</span><b>${money(day.total)}</b></div>`;
+  const byMethod = caixaMethodRows(day);
+  $("caixaByMethod").innerHTML = byMethod.length
+    ? byMethod.map(r => `<div class="kv"><span>${METHOD_LABEL[r.id]} (${r.count})</span><b>${money(r.total)}</b></div>`).join("")
+    : `<p class="muted small">Nenhum recebimento por método ainda neste dia.</p>`;
+  $("caixaReceipts").innerHTML = (day.recebimentos || []).length
+    ? day.recebimentos.map(r => `<div class="kv"><span>${r.name}<br><span class="muted small">${METHOD_LABEL[r.method] || r.method || "—"}</span></span><b>${money(r.amount)}</b></div>`).join("")
+    : `<p class="muted">Nenhum recebimento neste dia ainda.</p>`;
+  $("btnOpenCaixa").disabled = day.aberto;
+  $("btnCloseCaixa").disabled = !day.aberto || day.fechado;
+  $("btnReopenCaixa").disabled = !day.fechado;
+}
+async function loadCaixaDay(){
+  const cd = $("caixaDate"); if (cd) cd.value = state.caixaDate;
+  try {
+    const r = await api("getCaixaDay", { token: state.staffToken, date: state.caixaDate });
+    renderCaixaDay(r.day);
+  } catch (e){ $("caixaMsg").textContent = "Não consegui carregar o caixa do dia: " + e.message; }
+}
+function monthLabel(yyyyMm){
+  const [y, m] = yyyyMm.split("-").map(Number);
+  return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(y, m - 1, 1));
+}
+function renderCaixaMonth(m, ranking){
+  $("caixaMonthSummary").innerHTML = `<div class="kv"><span>Total recebido em ${monthLabel(m.month)} (${m.countRecebimentosMes} comanda${m.countRecebimentosMes === 1 ? "" : "s"})</span><b>${money(m.totalRecebidoMes)}</b></div>
+    <div class="kv"><span>Total do mês (com saldos iniciais)</span><b>${money(m.totalMes)}</b></div>`
+    + ((m.days || []).length
+      ? m.days.map(d => `<div class="kv"><span>${fmtDateBR(d.date)} · ${d.count} comanda${d.count === 1 ? "" : "s"}${d.fechado ? " · fechado" : d.aberto ? " · aberto" : ""}</span><b>${money(d.total)}</b></div>`).join("")
+      : `<p class="muted small">Nenhum dia com caixa neste mês ainda.</p>`);
+  if (!ranking.length){ $("caixaTop").innerHTML = `<p class="muted">Ninguém gastou neste mês ainda.</p>`; $("caixaVip").innerHTML = ""; return; }
+  $("caixaTop").innerHTML = ranking.map((r, i) => `<div class="kv${i === 0 ? " vip-first" : ""}"><span>${i + 1}º · ${r.name}<br><span class="muted small">${r.count} comanda${r.count === 1 ? "" : "s"}</span></span><b>${money(r.total)}</b></div>`).join("");
+  // VIP do mês: só o NOME, nunca o telefone — igual à vitrine do cliente.
+  $("caixaVip").innerHTML = `<div class="vip-banner"><p class="vip-title">Cliente VIP do mês</p><p class="vip-name">${ranking[0].name}</p><p class="vip-sub">${monthLabel(m.month)} · ${money(ranking[0].total)} em serviços</p></div>`;
+}
+async function loadCaixaMonth(){
+  const cm = $("caixaMonth"); if (cm) cm.value = state.caixaMonth;
+  try {
+    const [m, t] = await Promise.all([
+      api("getCaixaMonth", { token: state.staffToken, month: state.caixaMonth }),
+      api("getTopSpenders", { token: state.staffToken, month: state.caixaMonth }),
+    ]);
+    renderCaixaMonth(m, t.ranking || []);
+  } catch (e){ $("caixaMsg").textContent = "Não consegui carregar o caixa do mês: " + e.message; }
+}
+async function refreshCaixa(){
+  if (!state.staffToken) return;
+  await loadCaixaDay();
+  await loadCaixaMonth();
+}
+$("caixaDate").addEventListener("change", e => { state.caixaDate = e.target.value || localToday(); loadCaixaDay(); });
+$("btnCaixaToday").addEventListener("click", () => { state.caixaDate = localToday(); loadCaixaDay(); });
+$("caixaMonth").addEventListener("change", e => { state.caixaMonth = e.target.value || localToday().slice(0, 7); loadCaixaMonth(); });
+$("btnOpenCaixa").addEventListener("click", async () => {
+  const initial = parseBRL($("caixaInitial").value);
+  if (Number.isNaN(initial) || initial < 0){ $("caixaMsg").textContent = "Saldo inicial inválido (ex.: 20 ou 20,50). Deixe em branco para abrir com R$ 0."; return; }
+  $("caixaMsg").textContent = "Abrindo o caixa…";
+  try {
+    const r = await api("openCaixa", { token: state.staffToken, date: state.caixaDate, initialAmount: initial });
+    $("caixaMsg").textContent = `Caixa aberto com ${money(r.day.saldoInicial)}${r.day.countRecebimentos > 0 ? ` e ${r.day.countRecebimentos} comanda${r.day.countRecebimentos === 1 ? "" : "s"} já recebida${r.day.countRecebimentos === 1 ? "" : "s"} somada${r.day.countRecebimentos === 1 ? "" : "s"}` : ""}. Total: ${money(r.day.total)}.`;
+    $("caixaInitial").value = "";
+    refreshCaixa();
+  } catch (e){ $("caixaMsg").textContent = "Erro ao abrir o caixa: " + e.message; }
+});
+$("btnCloseCaixa").addEventListener("click", async () => {
+  const b = $("btnCloseCaixa");
+  if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Tocar de novo para confirmar o fechamento"; return; }
+  delete b.dataset.armed; b.textContent = "Fechar caixa";
+  try {
+    const r = await api("closeCaixa", { token: state.staffToken, date: state.caixaDate });
+    $("caixaMsg").textContent = `Caixa fechado: ${money(r.day.total)} no total. Para corrigir, reabra o caixa.`;
+    refreshCaixa();
+  } catch (e){ $("caixaMsg").textContent = "Erro ao fechar o caixa: " + e.message; }
+});
+$("btnReopenCaixa").addEventListener("click", async () => {
+  try {
+    await api("reopenCaixa", { token: state.staffToken, date: state.caixaDate });
+    $("caixaMsg").textContent = "Caixa reaberto: a abertura e os recebimentos continuam — corrija e feche de novo.";
+    refreshCaixa();
+  } catch (e){ $("caixaMsg").textContent = "Erro ao reabrir o caixa: " + e.message; }
+});
+
 /* Próximos agendamentos: todos os dias à frente, não só o dia
    selecionado — é aqui que o barbeiro vê o que vai chegar. */
 function renderUpcoming(list){
@@ -269,7 +480,28 @@ function openApptDetail(a){
   el.querySelectorAll("button[data-act]").forEach(btn => btn.addEventListener("click", async () => {
     try {
       if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
-      if (btn.dataset.act === "paid"){ await api("setPayment", { token: state.staffToken, id: a.id, paid: !a.paid, method: "pix" }); }
+      if (btn.dataset.act === "paid"){
+        if (a.paid){ await api("setPayment", { token: state.staffToken, id: a.id, paid: false }); }
+        else {
+          /* Receber pede o método antes de lançar no caixa: o total do
+             dia é separado por Pix/dinheiro/cartão. Sem método, tudo
+             cairia como Pix — era o que o botão antigo fazia. */
+          const actionsEl = el.querySelector(".actions");
+          actionsEl.innerHTML = `<p class="muted small" style="width:100%">Como o cliente pagou?</p>`
+            + METHOD_IDS.map(m => `<button data-method="${m}" type="button">${METHOD_LABEL[m]}</button>`).join("")
+            + `<button data-method-cancel type="button">Voltar</button>`;
+          actionsEl.querySelectorAll("button[data-method]").forEach(mb => mb.addEventListener("click", async () => {
+            try {
+              await api("setPayment", { token: state.staffToken, id: a.id, paid: true, method: mb.dataset.method });
+              closeApptDetail();
+              loadStaff();
+            } catch (e){ showApiError(e.message); }
+          }));
+          const cancelBtn = actionsEl.querySelector("[data-method-cancel]");
+          if (cancelBtn) cancelBtn.addEventListener("click", () => { closeApptDetail(); openApptDetail(a); });
+          return;
+        }
+      }
       if (btn.dataset.act === "done"){ await api("setStatus", { token: state.staffToken, id: a.id, status: "concluido" }); }
       if (btn.dataset.act === "cancel"){
         if (btn.dataset.armed){ await api("setStatus", { token: state.staffToken, id: a.id, status: "cancelado" }); }

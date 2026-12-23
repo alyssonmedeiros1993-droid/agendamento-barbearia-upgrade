@@ -534,3 +534,44 @@
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .vip-sub { margin: .3rem 0 0; font-size: .9rem; color: var(--dim); }
+
+/* ---------- Setor administrativo (sócios) e Caixa (barbeiro.html) ----------
+   Mesmos tokens do cartão. Nada acima foi alterado. */
+.tag {
+  display: inline-block; font-size: .72rem; font-weight: 800; letter-spacing: .04em;
+  text-transform: uppercase; border-radius: 999px; padding: .15rem .6rem; margin-left: .35rem;
+  vertical-align: 1px; white-space: nowrap;
+}
+.tag-ok { background: var(--green-soft); color: var(--green); }
+.tag-warn { background: var(--gold-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.tag-bad { background: #3a1d16; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.tag-fechado { background: var(--surface-2); color: var(--dim); }
+.tag-aguardando { background: var(--gold-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.tag-vencendo { background: var(--gold-soft); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
+.tag-vencido { background: #3a1d16; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+.tag-ativo { background: var(--green-soft); color: var(--green); }
+.member-row { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: flex-start; padding: .6rem 0; border-bottom: 1px solid var(--border); }
+.member-row:last-child { border-bottom: 0; }
+.member-info { flex: 1; min-width: 200px; font-size: .95rem; line-height: 1.45; }
+.member-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.member-actions .btn { width: auto; padding: .5rem .9rem; font-size: .85rem; min-height: 2.25rem; }
+#memberFilters .btn { flex: 0 1 auto; padding: .55rem 1rem; font-size: .88rem; min-height: 2.4rem; }
+.edit-panel {
+  margin-top: .9rem; padding: 1rem; background: var(--bg);
+  border: 1px solid rgba(201,163,92,.55); border-radius: var(--radius);
+}
+.edit-panel h3 { margin-top: 0; }
+.edit-panel input[type="date"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+  color-scheme: dark;
+}
+.edit-panel input[type="date"]:focus { outline: none; border-color: var(--accent); }
+#caixaCard input[type="month"] {
+  width: 100%; min-height: 3.1rem; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); color: var(--ink); padding: .75rem .85rem; font-size: 1rem;
+  color-scheme: dark;
+}
+#caixaCard input[type="month"]:focus { outline: none; border-color: var(--accent); }
+#caixaCard .vip-banner { margin-top: .9rem; }
+.vip-first { background: var(--gold-soft); border-radius: var(--radius); padding-left: .6rem; padding-right: .6rem; }

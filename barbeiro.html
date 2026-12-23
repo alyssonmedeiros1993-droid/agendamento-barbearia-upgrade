@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261223a" />
+    <link rel="stylesheet" href="styles.css?v=20261223c" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -132,7 +132,64 @@
 
     <div class="card">
       <h2>Sócios Upgrade</h2>
+      <p class="sub">Setor administrativo: aqui você confirma o recebimento do Pix, vê quem está para vencer e edita as datas. O administrativo só confirma o recebimento e edita as datas — não faz Pix nem renova pagando.</p>
+      <div class="btn-row" id="memberFilters" style="margin-bottom:10px">
+        <button class="btn btn-ghost" type="button" data-filter="todos">Todos</button>
+        <button class="btn btn-ghost" type="button" data-filter="aguardando">Aguardando Pix</button>
+        <button class="btn btn-ghost" type="button" data-filter="vencendo">Para vencer</button>
+        <button class="btn btn-ghost" type="button" data-filter="vencidos">Vencidos</button>
+      </div>
       <div id="membersList"></div>
+      <div id="memberEdit" class="edit-panel hidden">
+        <h3>Editar datas do sócio</h3>
+        <p class="sub" id="memberEditWho"></p>
+        <label for="meName">Nome</label>
+        <input id="meName" type="text" autocomplete="off">
+        <label for="meStart">Início do ciclo (opcional — em branco mantém o atual)</label>
+        <input id="meStart" type="date">
+        <label for="meExpires">Vencimento</label>
+        <input id="meExpires" type="date">
+        <p class="sub">Início e vencimento são independentes: trocar o início não muda o vencimento. Limpar o vencimento deixa o sócio sem ciclo (volta a aguardar o Pix).</p>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-green" id="btnMemberSave" type="button">Salvar datas</button>
+          <button class="btn btn-ghost" id="btnMemberCancel" type="button">Cancelar</button>
+        </div>
+        <p id="memberEditMsg" class="muted small"></p>
+      </div>
+      <p id="membersMsg" class="muted small"></p>
+    </div>
+
+    <div class="card" id="caixaCard">
+      <h2>Caixa</h2>
+      <p class="sub">O caixa soma sozinho cada comanda recebida. A anuidade do sócio (R$ 199) não entra no caixa — só comandas.</p>
+      <div class="btn-row" style="align-items:flex-end">
+        <div style="flex:1;min-width:160px">
+          <label for="caixaDate">Dia do caixa</label>
+          <input id="caixaDate" type="date">
+        </div>
+        <button class="btn btn-ghost" id="btnCaixaToday" type="button" style="flex:none">Hoje</button>
+      </div>
+      <div id="caixaStatus" style="margin-top:10px"></div>
+      <div id="caixaTotals"></div>
+      <div id="caixaByMethod" style="margin-top:8px"></div>
+      <h3>Abrir o caixa do dia</h3>
+      <label for="caixaInitial">Saldo inicial (opcional — em branco abre com R$ 0)</label>
+      <input id="caixaInitial" type="text" inputmode="decimal" placeholder="Ex.: 20 ou 20,50">
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-green" id="btnOpenCaixa" type="button">Abrir caixa</button>
+        <button class="btn btn-ghost" id="btnCloseCaixa" type="button">Fechar caixa</button>
+        <button class="btn btn-ghost" id="btnReopenCaixa" type="button">Reabrir caixa</button>
+      </div>
+      <h3>Recebimentos do dia</h3>
+      <div id="caixaReceipts"></div>
+      <h3>Caixa do mês</h3>
+      <label for="caixaMonth">Mês</label>
+      <input id="caixaMonth" type="month">
+      <div id="caixaMonthSummary" style="margin-top:10px"></div>
+      <h3>Quem mais gastou no mês</h3>
+      <div id="caixaTop"></div>
+      <div id="caixaVip"></div>
+      <p id="caixaMsg" class="muted small"></p>
     </div>
 
     <div class="card">
@@ -167,6 +224,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261223a"></script>
+    <script src="barbeiro.js?v=20261223c"></script>
   </body>
 </html>
