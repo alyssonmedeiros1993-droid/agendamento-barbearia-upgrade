@@ -30,8 +30,8 @@ function localToday(){
 /* ---------- preços e regras (iguais aos da Agenda da Barbearia) ---------- */
 const PRICES = {
   avulso:     { corte: 50, barba: 50, combo: 100, sobrancelha: 20, progressiva: 80 },
-  socioSegTer:{ corte: 30, barba: 30, combo: 50,  sobrancelha: 10, progressiva: 80 },
-  socioQuaDom:{ corte: 40, barba: 40, combo: 70,  sobrancelha: 10, progressiva: 80 },
+  socioSegTer:{ corte: 30, barba: 30, combo: 60,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
+  socioQuaDom:{ corte: 40, barba: 40, combo: 80,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
 };
 const DURATIONS = { corte: 30, barba: 30, combo: 60, sobrancelha: 30, progressiva: 30 };
 const SERVICE_LABEL = {
@@ -49,7 +49,7 @@ const SERVICE_DESC = {
 const SOCIO_LINE = {
   corte: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
   barba: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
-  combo: "Sócio: R$ 50 seg–ter · R$ 70 qua–dom — economiza até R$ 50 por visita",
+  combo: "Sócio: R$ 60 seg–ter · R$ 80 qua–dom — economiza até R$ 40 por visita",
   sobrancelha: "Sócio: R$ 10 seg–ter · R$ 10 qua–dom — economiza até R$ 10 por visita",
   progressiva: "R$ 80 fixo — sem desconto de sócio",
 };
@@ -60,7 +60,7 @@ function priceTable(isMember, dateStr){
   if (!isMember) return PRICES.avulso;
   return isSegTer(dateStr) ? PRICES.socioSegTer : PRICES.socioQuaDom;
 }
-/* Corte + barba na mesma comanda vira combo automaticamente. Nunca soma 30+30. */
+/* Corte + barba na mesma comanda vira combo automaticamente. O combo é a soma de corte + barba (sem desconto): seg–ter 30+30 = R$ 60, qua–dom 40+40 = R$ 80. */
 function normalizeServices(selected){
   const s = new Set(selected);
   if (s.has("corte") && s.has("barba")) { s.delete("corte"); s.delete("barba"); s.add("combo"); }
@@ -285,7 +285,7 @@ function updateSummary(){
         "Como sócio: <strong>" + money(pm.total) + "</strong> — economiza <strong>" + money(pm.saving) + "</strong> nesta visita.";
     } else {
       callout.classList.remove("show");
-      $("mb-invite-text").innerHTML = "Sócio economiza <strong>até R$ 50 por visita</strong>.";
+      $("mb-invite-text").innerHTML = "Sócio economiza <strong>até R$ 40 por visita</strong>.";
     }
     const t = socioTotalsForSelection();
     if (t){
@@ -295,7 +295,7 @@ function updateSummary(){
         money(t.qua) + " qua–dom</strong> — economiza até <strong>" + money(t.saving) + " por visita</strong>.";
     } else {
       $("service-invite-text").innerHTML =
-        "Sócio Upgrade economiza <strong>até R$ 50 por visita</strong> — a anuidade de R$ 199 se paga em 4 combos de segunda a terça.";
+        "Sócio Upgrade economiza <strong>até R$ 40 por visita</strong> — a anuidade de R$ 199 se paga em 5 combos de segunda a terça.";
     }
   }
 }

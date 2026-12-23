@@ -38,6 +38,8 @@ function addDaysStr(iso, n){
 const $ = id => document.getElementById(id);
 function money(v){ return "R$ " + Number(v || 0).toFixed(0); }
 function onlyDigits(v){ return String(v == null ? "" : v).replace(/\D/g, ""); }
+/** Link do WhatsApp do cliente: o wa.me exige o número internacional (55 + DDD + número). Sem o 55, o 84 vira código do Vietnã e o WhatsApp diz que o número não existe. */
+function waUrl_(phone){ var d = onlyDigits(phone); return "https://wa.me/" + (d.startsWith("55") ? d : "55" + d); }
 function fmtPhone(d){ d = onlyDigits(d); if (d.length === 11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`; return d; }
 function addMinutes(hhmm, min){
   const [h, m] = hhmm.split(":").map(Number);
@@ -247,7 +249,7 @@ function renderMembers(members){
     } catch (e){ showApiError(e.message); b.disabled = false; }
   }));
   ml.querySelectorAll("button[data-edit]").forEach(b => b.addEventListener("click", () => openMemberEdit(b.dataset.edit)));
-  ml.querySelectorAll("button[data-wa]").forEach(b => b.addEventListener("click", () => window.open(`https://wa.me/${onlyDigits(b.dataset.wa)}`, "_blank")));
+  ml.querySelectorAll("button[data-wa]").forEach(b => b.addEventListener("click", () => window.open(waUrl_(b.dataset.wa), "_blank")));
 }
 document.querySelectorAll("#memberFilters button").forEach(b => b.addEventListener("click", () => {
   state.membersFilter = b.dataset.filter;
@@ -480,7 +482,7 @@ function openApptDetail(a){
   el.querySelector(".sheet-detail-close").addEventListener("click", closeApptDetail);
   el.querySelectorAll("button[data-act]").forEach(btn => btn.addEventListener("click", async () => {
     try {
-      if (btn.dataset.act === "wa"){ window.open(`https://wa.me/${onlyDigits(a.phone)}`, "_blank"); return; }
+      if (btn.dataset.act === "wa"){ window.open(waUrl_(a.phone), "_blank"); return; }
       if (btn.dataset.act === "paid"){
         if (a.paid){ await api("setPayment", { token: state.staffToken, id: a.id, paid: false }); }
         else {
@@ -613,7 +615,7 @@ function renderDaySheet(appts, blocks){
   tl.style.height = heightFor(endMin - startMin) + "px";
   const rem = $("reminders");
   const due = appts.filter(a => a.status === "agendado" && a.reminderMinutes);
-  rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open('https://wa.me/${onlyDigits(a.phone)}?text=${encodeURIComponent(reminderText(a))}','_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
+  rem.innerHTML = due.length ? due.map(a => `<div class="kv"><span>${a.time} · ${a.name} — ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} · lembrete ${a.reminderMinutes} min antes</span><button class="btn btn-ghost" style="width:auto;padding:6px 12px" type="button" onclick="window.open(waUrl_(a.phone)+'?text='+encodeURIComponent(reminderText(a)),'_blank')">Enviar no WhatsApp</button></div>`).join("") : `<p class="muted">Nenhum lembrete para hoje.</p>`;
 }
 
 /* ---------- Sócio Investidor (v9): setor do administrador ----------
