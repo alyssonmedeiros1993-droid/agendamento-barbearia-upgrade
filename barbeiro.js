@@ -80,6 +80,11 @@ function reminderServicesLabel(services){
 function reminderText(a){
   return `${a.name}! Passando pra te lembrar que nosso agendamento de ${reminderServicesLabel(a.services)} é daqui a pouco, às ${a.time}. Até já! (lembrete automático)`;
 }
+/* Texto de confirmação ao cliente: serviço, dia e hora, sem preço;
+   termina com o link de agendamento para a próxima vez. */
+function confirmText(a){
+  return `Olá, ${a.name}! Passando para confirmar seu horário na Barbearia Upgrade: ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")}, ${fmtDateLongBR(a.date)} às ${a.time}. Te espero!\n\nQuando você quiser agendar a próxima vez, pode utilizar esse link: https://alyssonmedeiros1993-droid.github.io/agendamento-barbearia-upgrade/`;
+}
 function fmtDateBR(iso){
   if (!iso) return "—";
   const p = String(iso).split("-");
@@ -544,7 +549,7 @@ function openApptDetail(a){
       <button data-act="paid" type="button">${a.paid ? "Desfazer recebido" : "Receber (Pix/dinheiro/cartão)"}</button>
       <button data-act="done" type="button">Concluir</button>
       <button data-act="cancel" type="button">Cancelar</button>
-      <button data-act="wa" type="button">WhatsApp</button>
+      <button data-act="wa" type="button">Confirmar no WhatsApp</button>
       ${a.status === "agendado" ? `<button data-act="minutes" type="button">Editar tempo</button>` : ""}
     </div>
     ${a.status === "agendado" ? `<div class="edit-panel minutes-edit hidden">
@@ -570,7 +575,7 @@ function openApptDetail(a){
         if (panel) panel.classList.toggle("hidden");
         return;
       }
-      if (btn.dataset.act === "wa"){ window.open(waUrl_(a.phone), "_blank"); return; }
+      if (btn.dataset.act === "wa"){ window.open(waUrl_(a.phone) + "?text=" + encodeURIComponent(confirmText(a)), "_blank"); return; }
       if (btn.dataset.act === "paid"){
         if (a.paid){ await api("setPayment", { token: state.staffToken, id: a.id, paid: false }); }
         else {
