@@ -534,6 +534,9 @@
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .vip-sub { margin: .3rem 0 0; font-size: .9rem; color: var(--dim); }
+.vip-runners { margin: .7rem 0 0; padding-top: .65rem; border-top: 1px solid rgba(201,163,92,.28); font-size: .82rem; color: var(--dim); }
+.vip-runners span { display: block; }
+.vip-runners b { font-weight: 600; color: var(--dim); }
 
 /* ---------- Setor administrativo (sócios) e Caixa (barbeiro.html) ----------
    Mesmos tokens do cartão. Nada acima foi alterado. */

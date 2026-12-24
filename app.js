@@ -585,7 +585,8 @@ $("whats-link").href = "https://wa.me/" + CONFIG.WHATSAPP + "?text=" + encodeURI
 /* Ação pública getVipOfMonth (backend v7). Na v6 ela ainda não existe, por
    isso a chamada é defensiva: qualquer erro, ou nome vazio, só deixa o
    banner escondido — nada quebra e o resto da página não espera por ela.
-   O backend devolve SÓ {name, total}; o banner mostra SOMENTE o nome. */
+   O backend devolve {name, total} e também `ranking` (os 3 primeiros do
+   mês, só {name, total}); o banner mostra SOMENTE o nome. */
 async function loadVipOfMonth(){
   if (!apiConfigured()) return;
   try {
@@ -597,6 +598,36 @@ async function loadVipOfMonth(){
     $("vip-name").textContent = name; // textContent: o nome nunca vira HTML
     banner.classList.remove("hidden");
   } catch (e){ /* sem VIP neste mês ou backend ainda sem a ação: fica escondido */ }
+}
+
+/* ---------- Ranking do mês: 2º e 3º lugar (discreto, abaixo do VIP) ----------
+   Lê o ranking da mesma resposta pública de getVipOfMonth (sem token) —
+   o backend v9 devolve `ranking` com os 3 primeiros do mês, só {name,
+   total}. NÃO chama mais getTopSpenders: essa ação exige token de
+   barbeiro, então na página do cliente ela sempre falhava e o ranking
+   nunca aparecia. Degradação elegante: se não vier ranking (erro, ação
+   antiga ou menos de 3 nomes), mostra só o que veio e nunca mostra erro;
+   o 1º lugar continua exatamente como está. Só o nome, nunca o telefone.
+   O 1º lugar NÃO é tocado aqui: ele continua vindo só de getVipOfMonth
+   em loadVipOfMonth(). */
+async function loadVipRanking(){
+  if (!apiConfigured()) return;
+  try {
+    const r = await api("getVipOfMonth", {});
+    const ranking = r && Array.isArray(r.ranking) ? r.ranking : [];
+    const second = ranking.length > 1 && typeof ranking[1].name === "string" ? ranking[1].name.trim() : "";
+    const third = ranking.length > 2 && typeof ranking[2].name === "string" ? ranking[2].name.trim() : "";
+    if (!second && !third) return;
+    if (second){
+      $("vip-second").textContent = second; // textContent: o nome nunca vira HTML
+      $("vip-runner-2").classList.remove("hidden");
+    }
+    if (third){
+      $("vip-third").textContent = third;
+      $("vip-runner-3").classList.remove("hidden");
+    }
+    $("vip-runners").classList.remove("hidden");
+  } catch (e){ /* ranking indisponível: só o 1º lugar fica, sem erro */ }
 }
 
 /* ---------- Sócio Investidor (área do cliente, só leitura) ----------
@@ -898,4 +929,5 @@ async function submitInvestorSignup(){
   renderServices(); renderDays(); renderTimes(); updateSummary();
   refreshInvestorGate(); /* portão "Seja Sócio Upgrade antes" até identificar sócio */
   loadVipOfMonth(); // fire-and-forget: não bloqueia o resto da página
+  loadVipRanking(); // fire-and-forget: o 2º/3º só aparecem se o ranking vier
 })();
