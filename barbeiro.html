@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="styles.css?v=20261223h" />
+    <link rel="stylesheet" href="styles.css?v=20261223i" />
   </head>
   <body>
     <header class="wrap site-head">
@@ -262,6 +262,34 @@
         <button class="btn btn-ghost" id="btnLogout" type="button">Sair</button>
       </div>
       <p id="settingsMsg" class="muted small"></p>
+      <h3>Tempos padrão</h3>
+      <p class="sub">Quantos minutos cada serviço leva por padrão. Você ajusta como quiser — vale para os próximos agendamentos.</p>
+      <div class="btn-row" style="align-items:flex-end">
+        <div style="flex:1;min-width:90px">
+          <label for="durCorte">Corte (min)</label>
+          <input id="durCorte" type="number" inputmode="numeric" min="5" max="480" step="5" value="30">
+        </div>
+        <div style="flex:1;min-width:90px">
+          <label for="durBarba">Barba (min)</label>
+          <input id="durBarba" type="number" inputmode="numeric" min="5" max="480" step="5" value="30">
+        </div>
+        <div style="flex:1;min-width:90px">
+          <label for="durCombo">Combo (min)</label>
+          <input id="durCombo" type="number" inputmode="numeric" min="5" max="480" step="5" value="60">
+        </div>
+        <div style="flex:1;min-width:110px">
+          <label for="durSobrancelha">Sobrancelha (min)</label>
+          <input id="durSobrancelha" type="number" inputmode="numeric" min="5" max="480" step="5" value="30">
+        </div>
+        <div style="flex:1;min-width:110px">
+          <label for="durProgressiva">Progressiva (min)</label>
+          <input id="durProgressiva" type="number" inputmode="numeric" min="5" max="480" step="5" value="30">
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-green" id="btnSaveDurations" type="button">Salvar tempos padrão</button>
+      </div>
+      <p id="durationsMsg" class="muted small"></p>
     </div>
     </div>
     </main>
@@ -281,6 +309,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261223h"></script>
+    <script src="barbeiro.js?v=20261223i"></script>
   </body>
 </html>

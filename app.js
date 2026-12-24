@@ -30,8 +30,8 @@ function localToday(){
 /* ---------- preços e regras (iguais aos da Agenda da Barbearia) ---------- */
 const PRICES = {
   avulso:     { corte: 50, barba: 50, combo: 100, sobrancelha: 20, progressiva: 100 },
-  socioSegTer:{ corte: 30, barba: 30, combo: 60,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
-  socioQuaDom:{ corte: 40, barba: 40, combo: 80,  sobrancelha: 10, progressiva: 80 }, /* combo = corte + barba (sem desconto) */
+  socioSegTer:{ corte: 30, barba: 30, combo: 60,  sobrancelha: 10, progressiva: 80 }, /* combo seg–ter = corte + barba (30+30, sem desconto) */
+  socioQuaDom:{ corte: 40, barba: 40, combo: 70,  sobrancelha: 10, progressiva: 80 }, /* combo qua–dom = pacote fixo R$ 70 (não é a soma 40+40) */
 };
 const DURATIONS = { corte: 30, barba: 30, combo: 60, sobrancelha: 30, progressiva: 30 };
 const SERVICE_LABEL = {
@@ -49,7 +49,7 @@ const SERVICE_DESC = {
 const SOCIO_LINE = {
   corte: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
   barba: "Sócio: R$ 30 seg–ter · R$ 40 qua–dom — economiza até R$ 20 por visita",
-  combo: "Sócio: R$ 60 seg–ter · R$ 80 qua–dom — economiza até R$ 40 por visita",
+  combo: "Sócio: R$ 60 seg–ter · R$ 70 qua–dom — economiza até R$ 40 por visita",
   sobrancelha: "Sócio: R$ 10 seg–ter · R$ 10 qua–dom — economiza até R$ 10 por visita",
   progressiva: "Sócio: R$ 80 — economiza R$ 20",
 };
@@ -60,7 +60,7 @@ function priceTable(isMember, dateStr){
   if (!isMember) return PRICES.avulso;
   return isSegTer(dateStr) ? PRICES.socioSegTer : PRICES.socioQuaDom;
 }
-/* Corte + barba na mesma comanda vira combo automaticamente. O combo é a soma de corte + barba (sem desconto): seg–ter 30+30 = R$ 60, qua–dom 40+40 = R$ 80. */
+/* Corte + barba na mesma comanda vira combo automaticamente. Regra do dono (23/12/2026 20:37): seg–ter o combo é a soma de corte + barba (30+30 = R$ 60); qua–dom o combo é pacote fixo de R$ 70 (não é a soma 40+40). */
 function normalizeServices(selected){
   const s = new Set(selected);
   if (s.has("corte") && s.has("barba")) { s.delete("corte"); s.delete("barba"); s.add("combo"); }

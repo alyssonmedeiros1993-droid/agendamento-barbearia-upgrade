@@ -13,6 +13,9 @@ const SERVICE_LABEL = {
   corte: "Corte", barba: "Barba", combo: "Combo corte + barba",
   sobrancelha: "Sobrancelha", progressiva: "Progressiva",
 };
+/* Duração padrão de cada serviço, igual à tabela do backend (DURATIONS):
+   corte 30, barba 30, combo 60, sobrancelha 30, progressiva 30. */
+const DURATIONS = { corte: 30, barba: 30, combo: 60, sobrancelha: 30, progressiva: 30 };
 const METHOD_LABEL = { pix: "Pix", dinheiro: "Dinheiro", cartao: "Cartão", outro: "Outro" };
 const METHOD_IDS = ["pix", "dinheiro", "cartao", "outro"];
 
@@ -23,6 +26,7 @@ const state = {
   caixaMonth: localToday().slice(0, 7),
   membersFilter: "todos",
   editingMemberPhone: "",
+  defaultDurations: null, // tempos padrão vindos do servidor (null = tabela fixa DURATIONS)
 };
 /* Data de HOJE no horário local (Fortaleza, UTC-3). Nunca usar
    new Date().toISOString() aqui: depois das 21h ele já é o dia
@@ -45,6 +49,26 @@ function addMinutes(hhmm, min){
   const [h, m] = hhmm.split(":").map(Number);
   const t = h * 60 + m + min;
   return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+}
+/* Tempo padrão da comanda = soma das durações padrão dos serviços.
+   Se o agendamento dura outro tempo, é o tempo personalizado daquele
+   cliente: o backend guarda por cliente e serviços (chave tipo
+   "combo+sobrancelha", que o identifyClient devolve em customDurations)
+   e reaplica nos próximos agendamentos dele. */
+/* Tempos padrão vindos do servidor (o barbeiro edita em Ajustes);
+   enquanto o servidor não tem a função, vale a tabela fixa DURATIONS. */
+function defaultDurations(){ return state.defaultDurations || DURATIONS; }
+function standardMinutes(services){ const d = defaultDurations(); return (services || []).reduce((s, x) => s + (d[x] || 30), 0); }
+function servicesKey(services){ return (services || []).slice().sort().join("+"); }
+/* Recusa do servidor em palavras simples: a ação ainda não existe no
+   servidor (chega com a atualização pendente), ou o tempo novo bate
+   com o próximo agendamento. Qualquer outro erro vem como o servidor
+   escreveu (já é português claro por convenção). */
+function minutesErrorText(msg){
+  const m = String(msg || "");
+  if (/ação desconhecida/i.test(m)) return "O servidor ainda não tem a função de editar tempo — ela chega com a atualização do servidor que está pendente. Tente de novo depois.";
+  if (/ocupad|conflit|sobrep/i.test(m)) return "Esse tempo não cabe: ele bate com o próximo agendamento. Escolha um tempo menor.";
+  return m || "Não consegui salvar o tempo. Tente de novo.";
 }
 /* Texto do lembrete ao cliente: nome, serviço e hora, sem preço;
    "daqui a pouco" + hora do agendamento; "(lembrete automático)"
@@ -98,6 +122,39 @@ $("btnChangePin").addEventListener("click", async () => {
   if (!/^\d{4,8}$/.test(np)){ $("settingsMsg").textContent = "Novo PIN: 4 a 8 dígitos."; return; }
   try { await api("changePin", { token: state.staffToken, newPin: np }); $("settingsMsg").textContent = "PIN trocado. Guarde o novo PIN — o antigo não funciona mais."; $("newPin").value = ""; }
   catch (e){ showApiError(e.message); }
+});
+/* ---------- Tempos padrão dos serviços (só o barbeiro, em Ajustes) ----------
+   O barbeiro define quantos minutos cada serviço leva por padrão
+   (ex.: sobrancelha 10 em vez de 30). O servidor guarda em
+   updateDefaultDurations e devolve em getDefaultDurations; se o
+   servidor ainda não tem a função (chega com a atualização pendente),
+   vale a tabela fixa DURATIONS e salvar avisa em palavras simples. */
+const DURATIONS_SERVICES = ["corte", "barba", "combo", "sobrancelha", "progressiva"];
+function durInputId(s){ return "dur" + s[0].toUpperCase() + s.slice(1); }
+function fillDurationsForm(){
+  const d = defaultDurations();
+  DURATIONS_SERVICES.forEach(s => { const el = $(durInputId(s)); if (el) el.value = d[s]; });
+}
+fillDurationsForm();
+$("btnSaveDurations").addEventListener("click", async () => {
+  const msg = $("durationsMsg");
+  const values = {};
+  for (const s of DURATIONS_SERVICES){
+    const el = $(durInputId(s));
+    const v = Number(el ? el.value : NaN);
+    if (!Number.isInteger(v) || v < 5 || v > 480){ msg.textContent = `Tempo de ${SERVICE_LABEL[s]}: de 5 a 480 minutos.`; return; }
+    values[s] = v;
+  }
+  msg.textContent = "Salvando…";
+  try {
+    await api("updateDefaultDurations", { token: state.staffToken, durations: values });
+    state.defaultDurations = values;
+    msg.textContent = "Tempos padrão salvos. Os próximos agendamentos já usam esses tempos.";
+  } catch (e){
+    msg.textContent = /ação desconhecida/i.test(e.message || "")
+      ? "O servidor ainda não tem a função de tempos padrão — ela chega com a atualização do servidor que está pendente. Tente de novo depois."
+      : (e.message || "Não consegui salvar. Tente de novo.");
+  }
 });
 $("btnCopyPix").addEventListener("click", () => {
   navigator.clipboard?.writeText(CONFIG.PIX_KEY).then(() => alert("Chave Pix copiada: " + CONFIG.PIX_KEY));
@@ -156,11 +213,17 @@ async function loadStaff(){
   // mostrava o que a de próximos mostrava.
   const from = addDaysStr(state.staffDate < today ? state.staffDate : today, -1);
   const to = addDaysStr(state.staffDate > today ? state.staffDate : today, 14);
-  const [apptsR, blocksR, membersR] = await Promise.all([
+  const [apptsR, blocksR, membersR, durR] = await Promise.all([
     apiWithRetry("listAppointments", { token: state.staffToken, from: from, to: to }),
     apiWithRetry("listBlocks", { token: state.staffToken, from: from, to: to }),
     apiWithRetry("listMembers", { token: state.staffToken }),
+    apiWithRetry("getDefaultDurations", {}),
   ]);
+  /* Tempos padrão do servidor (para a comparação do tempo
+     personalizado e para o formulário em Ajustes); se o servidor
+     ainda não tem a função, fica a tabela fixa DURATIONS. */
+  if (durR.ok && durR.data && durR.data.durations) state.defaultDurations = durR.data.durations;
+  fillDurationsForm();
   if (apptsR.ok){
     const all = apptsR.data.appointments || [];
     const day = all.filter(a => a.date === state.staffDate && a.status !== "cancelado");
@@ -465,6 +528,11 @@ function closeApptDetail(){ if (sheetDetailEl){ sheetDetailEl.remove(); sheetDet
 function openApptDetail(a){
   closeApptDetail();
   const end = addMinutes(a.time, a.minutes || 30);
+  const stdMin = standardMinutes(a.services);
+  /* Tempo personalizado: o agendamento dura diferente do padrão da
+     comanda (ou o servidor marcou isCustom). É esse tempo que fica
+     guardado por cliente e serviços para os próximos agendamentos. */
+  const isCustom = a.isCustom === true || (a.minutes || 30) !== stdMin;
   const el = document.createElement("div");
   el.className = "sheet-detail-backdrop";
   el.innerHTML = `<div class="sheet-detail" role="dialog" aria-modal="true" aria-label="Detalhes do agendamento de ${a.name}">
@@ -477,11 +545,31 @@ function openApptDetail(a){
       <button data-act="done" type="button">Concluir</button>
       <button data-act="cancel" type="button">Cancelar</button>
       <button data-act="wa" type="button">WhatsApp</button>
-    </div></div>`;
+      ${a.status === "agendado" ? `<button data-act="minutes" type="button">Editar tempo</button>` : ""}
+    </div>
+    ${a.status === "agendado" ? `<div class="edit-panel minutes-edit hidden">
+      <p><b>Tempo do atendimento</b> · atual: <b>${a.minutes || 30} min</b> (${a.time}–${end}) · padrão: ${stdMin} min</p>
+      ${isCustom ? `<p class="muted small">Tempo personalizado de ${a.name} para ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} — fica guardado e vale nos próximos agendamentos dele.</p>` : ""}
+      <label class="muted small">Novo tempo (minutos, de 5 a 480)</label>
+      <div class="btn-row minutes-chips" style="margin:.4rem 0">
+        ${[15, 30, 45, 60, 90].map(m => `<button class="btn btn-ghost" type="button" data-chip="${m}">${m} min</button>`).join("")}
+      </div>
+      <input class="minutes-input" type="number" min="5" max="480" step="5" inputmode="numeric" value="${a.minutes || 30}" style="width:6rem">
+      <div class="btn-row" style="margin-top:.6rem">
+        <button class="btn btn-gold" type="button" data-min-save>Salvar tempo</button>
+        ${isCustom ? `<button class="btn btn-ghost" type="button" data-min-reset>Voltar ao padrão (${stdMin} min)</button>` : ""}
+      </div>
+      <p class="minutes-msg muted small"></p>
+    </div>` : ""}</div>`;
   el.addEventListener("click", (e) => { if (e.target === el) closeApptDetail(); });
   el.querySelector(".sheet-detail-close").addEventListener("click", closeApptDetail);
   el.querySelectorAll("button[data-act]").forEach(btn => btn.addEventListener("click", async () => {
     try {
+      if (btn.dataset.act === "minutes"){
+        const panel = el.querySelector(".minutes-edit");
+        if (panel) panel.classList.toggle("hidden");
+        return;
+      }
       if (btn.dataset.act === "wa"){ window.open(waUrl_(a.phone), "_blank"); return; }
       if (btn.dataset.act === "paid"){
         if (a.paid){ await api("setPayment", { token: state.staffToken, id: a.id, paid: false }); }
@@ -514,6 +602,36 @@ function openApptDetail(a){
       loadStaff();
     } catch (e){ showApiError(e.message); }
   }));
+  /* Editar o tempo do atendimento (só agendamento ainda "agendado"):
+     o tempo novo fica guardado para esse cliente e serviços e a folha
+     passa a ocupar o novo espaço depois de salvar. "Voltar ao padrão"
+     tira o tempo personalizado e volta a duração padrão da comanda. */
+  const minPanel = el.querySelector(".minutes-edit");
+  if (minPanel){
+    const minInput = minPanel.querySelector(".minutes-input");
+    const minMsg = minPanel.querySelector(".minutes-msg");
+    minPanel.querySelectorAll("button[data-chip]").forEach(ch => ch.addEventListener("click", () => { minInput.value = ch.dataset.chip; minInput.focus(); }));
+    const saveBtn = minPanel.querySelector("[data-min-save]");
+    if (saveBtn) saveBtn.addEventListener("click", async () => {
+      const v = Number(minInput.value);
+      if (!Number.isInteger(v) || v < 5 || v > 480){ minMsg.textContent = "O tempo precisa ser de 5 a 480 minutos."; return; }
+      saveBtn.disabled = true; minMsg.textContent = "Salvando…";
+      try {
+        await api("updateAppointmentMinutes", { token: state.staffToken, id: a.id, minutes: v });
+        closeApptDetail();
+        loadStaff();
+      } catch (e){ minMsg.textContent = minutesErrorText(e.message); saveBtn.disabled = false; }
+    });
+    const resetBtn = minPanel.querySelector("[data-min-reset]");
+    if (resetBtn) resetBtn.addEventListener("click", async () => {
+      resetBtn.disabled = true; minMsg.textContent = "Voltando ao padrão…";
+      try {
+        await api("updateAppointmentMinutes", { token: state.staffToken, id: a.id, reset: true });
+        closeApptDetail();
+        loadStaff();
+      } catch (e){ minMsg.textContent = minutesErrorText(e.message); resetBtn.disabled = false; }
+    });
+  }
   document.body.appendChild(el);
   sheetDetailEl = el;
 }
