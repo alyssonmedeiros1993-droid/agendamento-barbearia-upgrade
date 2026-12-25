@@ -98,11 +98,15 @@
 
     <div class="card" id="newBookingCard">
       <h2>Novo agendamento</h2>
-      <p class="sub">Para encaixar um cliente na hora (walk-in) ou agendar por ele. Se o WhatsApp for novo, o cadastro é criado na hora.</p>
-      <label for="nbName">Nome do cliente</label>
-      <input id="nbName" type="text" placeholder="Nome do cliente" autocomplete="off">
+      <p class="sub">Para encaixar um cliente na hora (walk-in) ou agendar por ele. Busque pelo nome ou digite o WhatsApp: o cadastro é identificado sozinho, com o nome e o Sócio. Se o WhatsApp for novo, o cadastro é criado na hora.</p>
+      <label for="nbSearch">Buscar cliente já cadastrado (digite o nome)</label>
+      <input id="nbSearch" type="text" placeholder="Ex.: Wilson, Carlos, Vanclécio…" autocomplete="off">
+      <div id="nbSearchResults"></div>
       <label for="nbPhone" style="margin-top:10px">WhatsApp (com DDD, só números)</label>
       <input id="nbPhone" type="tel" inputmode="numeric" placeholder="Ex.: 84999647118" autocomplete="off">
+      <p id="nbIdent" class="muted small" style="margin-top:6px"></p>
+      <label for="nbName" style="margin-top:10px">Nome do cliente</label>
+      <input id="nbName" type="text" placeholder="Nome do cliente" autocomplete="off">
       <label style="margin-top:10px">Serviço</label>
       <div class="btn-row" style="flex-wrap:wrap;gap:8px">
         <label class="muted"><input type="checkbox" name="nbService" value="corte"> Corte (R$ 50)</label>
@@ -322,6 +326,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261225b"></script>
+    <script src="barbeiro.js?v=20261225c"></script>
   </body>
 </html>

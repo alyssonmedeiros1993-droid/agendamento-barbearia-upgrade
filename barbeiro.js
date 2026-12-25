@@ -177,6 +177,71 @@ $("btnBlock").addEventListener("click", async () => {
   try { await api("createBlock", { token: state.staffToken, date: state.staffDate, start, end, reason }); loadStaff(); }
   catch (e){ showApiError(e.message); }
 });
+/* ---------- identificação do cliente no novo agendamento ----------
+   Pedido do Alysson (25/12/2026): ao digitar o WhatsApp no formulário
+   de agendar pelo cliente, o programa identifica o cadastro sozinho —
+   o nome aparece preenchido e a linha abaixo diz se ele é Sócio
+   Upgrade ativo (o preço de sócio o servidor já aplica). E dá para
+   PESQUISAR pelo nome: digitando, os clientes cadastrados aparecem e
+   um toque preenche nome e WhatsApp. */
+let nbClientsCache = null;
+let nbIdentTimer = null;
+function nbSetIdent(html){ const el = $("nbIdent"); if (el) el.innerHTML = html || ""; }
+function nbNorm(s){ return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+async function nbLoadClients(){
+  if (nbClientsCache) return nbClientsCache;
+  try {
+    const r = await api("listClients", { token: state.staffToken });
+    nbClientsCache = (r && r.clients) || [];
+  } catch (e){ nbClientsCache = []; }
+  return nbClientsCache;
+}
+function nbIdentLineFor(c){
+  if (!c) return "";
+  return c.isMember
+    ? `✓ <b>${esc(c.name)}</b> — Sócio Upgrade <b>ativo</b>`
+    : `✓ <b>${esc(c.name)}</b> — cliente já cadastrado`;
+}
+$("nbPhone").addEventListener("input", () => {
+  const d = onlyDigits($("nbPhone").value);
+  clearTimeout(nbIdentTimer);
+  if (d.length < 10){ nbSetIdent(""); return; }
+  nbSetIdent("Identificando…");
+  nbIdentTimer = setTimeout(async () => {
+    try {
+      const r = await api("identifyClient", { phone: d });
+      const c = r && r.clients && r.clients[0];
+      if (c){
+        if (c.name) $("nbName").value = c.name;
+        nbSetIdent(c.isMember
+          ? `✓ <b>${esc(c.name)}</b> — Sócio Upgrade <b>ativo</b>${c.expiresOn ? ` (vence ${String(c.expiresOn).split("-").reverse().join("/")})` : ""} — o preço de sócio entra sozinho`
+          : `✓ <b>${esc(c.name)}</b> — cliente já cadastrado`);
+      } else {
+        nbSetIdent("Número novo — o cadastro será criado neste agendamento.");
+      }
+    } catch (e){ nbSetIdent(""); }
+  }, 400);
+});
+$("nbSearch").addEventListener("input", async () => {
+  const q = nbNorm($("nbSearch").value.trim());
+  const box = $("nbSearchResults");
+  if (q.length < 2){ box.innerHTML = ""; return; }
+  const list = await nbLoadClients();
+  const qd = onlyDigits($("nbSearch").value);
+  const hits = list.filter(c => nbNorm(c.name).includes(q) || (qd.length >= 3 && onlyDigits(c.phone).includes(qd))).slice(0, 8);
+  box.innerHTML = hits.length
+    ? hits.map((c, i) => `<button type="button" class="btn btn-ghost btn-whats" data-nb-pick="${i}" style="margin-top:6px;text-align:left">${esc(c.name)} — ${fmtPhone(c.phone)}${c.isMember ? " · Sócio ativo" : ""}</button>`).join("")
+    : `<p class="muted small" style="margin-top:6px">Nenhum cliente cadastrado com esse nome.</p>`;
+  box.querySelectorAll("button[data-nb-pick]").forEach(b => b.addEventListener("click", () => {
+    const c = hits[Number(b.dataset.nbPick)];
+    if (!c) return;
+    $("nbPhone").value = onlyDigits(c.phone);
+    $("nbName").value = c.name || "";
+    nbSetIdent(nbIdentLineFor(c));
+    box.innerHTML = "";
+    $("nbSearch").value = "";
+  }));
+});
 /* ---------- novo agendamento (walk-in / agendar pelo cliente) ---------- */
 $("btnNewBooking").addEventListener("click", async () => {
   clearApiError();
@@ -197,6 +262,7 @@ $("btnNewBooking").addEventListener("click", async () => {
     if (r.conflict){ msg.textContent = "Esse horário já está ocupado. Escolha outro."; return; }
     msg.textContent = `Agendamento criado: ${name} — ${date.split("-").reverse().join("/")} às ${time} · ${money(r.total)}.`;
     $("nbName").value = ""; $("nbPhone").value = ""; $("nbTime").value = "";
+    nbSetIdent(""); $("nbSearch").value = ""; $("nbSearchResults").innerHTML = ""; nbClientsCache = null;
     document.querySelectorAll("input[name=nbService]:checked").forEach(x => { x.checked = false; });
     setStaffDate(date);
   } catch (e){ showApiError(e.message); msg.textContent = ""; }
@@ -519,7 +585,7 @@ function openNewBookingAt(time){
   $("nbTime").value = time;
   const card = $("newBookingCard");
   if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
-  const name = $("nbName"); if (name) name.focus({ preventScroll: true });
+  const phoneEl = $("nbPhone"); if (phoneEl) phoneEl.focus({ preventScroll: true });
 }
 $("btnAgendarCliente").addEventListener("click", () => {
   const t = firstFreeSheetTime(sheetDayAppts, sheetDayBlocks);
