@@ -526,6 +526,38 @@ $("btnAgendarCliente").addEventListener("click", () => {
   if (!t){ alert("Não há horário livre neste dia: a folha está toda ocupada ou os horários já passaram. Escolha outro dia."); return; }
   openNewBookingAt(t);
 });
+/* Toque num horário livre da folha: o barbeiro escolhe entre agendar
+   um cliente ali ou bloquear aquele horário (30 min) na hora, sem
+   formulário de início/fim — pedido do Alysson, 25/12/2026. */
+function openSlotActions(time){
+  closeApptDetail();
+  const end = addMinutes(time, 30);
+  const el = document.createElement("div");
+  el.className = "sheet-detail-backdrop";
+  el.innerHTML = `<div class="sheet-detail" role="dialog" aria-modal="true" aria-label="Horário livre às ${time}">
+    <div class="sheet-detail-head"><h3>Horário livre · ${time}–${end}</h3>
+    <button type="button" class="sheet-detail-close" aria-label="Fechar">✕</button></div>
+    <p class="muted">O que você quer fazer com este horário?</p>
+    <div class="actions">
+      <button data-slot-act="book" type="button">Agendar cliente</button>
+      <button data-slot-act="block" type="button">Bloquear horário</button>
+    </div>
+    <p class="muted small">Bloquear trava só estes 30 minutos. Para travar um período maior, toque em cada meia hora ou use o formulário "Bloquear horário" abaixo da folha. Para desbloquear, toque duas vezes na faixa bloqueada.</p>
+  </div>`;
+  el.addEventListener("click", (e) => { if (e.target === el) closeApptDetail(); });
+  el.querySelector(".sheet-detail-close").addEventListener("click", closeApptDetail);
+  el.querySelectorAll("button[data-slot-act]").forEach(btn => btn.addEventListener("click", async () => {
+    if (btn.dataset.slotAct === "book"){ closeApptDetail(); openNewBookingAt(time); return; }
+    btn.disabled = true; btn.textContent = "Bloqueando…";
+    try {
+      await api("createBlock", { token: state.staffToken, date: state.staffDate, start: time, end, reason: "Bloqueado" });
+      closeApptDetail();
+      loadStaff();
+    } catch (e){ showApiError(e.message); btn.disabled = false; btn.textContent = "Bloquear horário"; }
+  }));
+  document.body.appendChild(el);
+  sheetDetailEl = el;
+}
 /* Detalhes da faixa tocada: painel sobre a folha, com as ações
    (as mesmas de antes: Receber, Concluir, Cancelar, WhatsApp). */
 let sheetDetailEl = null;
@@ -662,8 +694,8 @@ function renderDaySheet(appts, blocks){
     const free = document.createElement("button");
     free.type = "button";
     free.className = "sheet-free" + (isHour ? " on-hour" : "") + (isPast ? " past" : "");
-    free.setAttribute("aria-label", `Horário livre às ${minToTime(slot)}: agendar um cliente ali`);
-    free.addEventListener("click", () => openNewBookingAt(minToTime(slot)));
+    free.setAttribute("aria-label", `Horário livre às ${minToTime(slot)}: toque para agendar ou bloquear`);
+    free.addEventListener("click", () => openSlotActions(minToTime(slot)));
     row.appendChild(free);
     tl.appendChild(row);
   }
