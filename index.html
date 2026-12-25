@@ -11,6 +11,16 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css?v=20261223k" />
+    <style>
+      .inv-terms-row{margin:14px 0 4px;display:grid;gap:10px}
+      .inv-terms-check{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.35;cursor:pointer}
+      .inv-terms-check input{width:20px;height:20px;margin-top:1px;flex:0 0 auto;accent-color:#c9a227}
+      .inv-terms-card{background:#0e2016;color:#f6efdd;border:1px solid #c9a227;border-radius:16px;max-width:560px;width:100%;max-height:86vh;display:flex;flex-direction:column;padding:20px;text-align:left}
+      .inv-terms-card h3{margin:0 0 10px;font-size:18px;color:#f5c86e}
+      .inv-terms-body{overflow-y:auto;padding-right:6px;font-size:14px;line-height:1.55}
+      .inv-terms-body p{margin:0 0 10px}
+      .inv-terms-body b{color:#f5c86e}
+    </style>
   </head>
   <body>
     <header class="wrap site-head">
@@ -289,7 +299,14 @@
             <input id="invSignCpf" type="text" inputmode="numeric" placeholder="000.000.000-00" maxlength="14" />
             <label for="invSignPixKey">Sua chave Pix (onde você vai receber os dividendos e o capital)</label>
             <input id="invSignPixKey" type="text" placeholder="CPF, e-mail, telefone ou chave aleatória" autocomplete="off" />
-            <button class="btn btn-gold btn-whats" id="btnInvestorSignup" type="button">Quero investir</button>
+            <div class="inv-terms-row">
+              <button class="btn btn-ghost btn-whats" id="btnInvTerms" type="button">Ler os Termos do Sócio Investidor</button>
+              <label class="inv-terms-check" for="invTermsCheck">
+                <input type="checkbox" id="invTermsCheck" />
+                <span>Li e concordo com os Termos do Sócio Investidor</span>
+              </label>
+            </div>
+            <button class="btn btn-gold btn-whats" id="btnInvestorSignup" type="button" disabled>Quero investir</button>
             <p class="field-error" id="invSignError"></p>
             <div id="investorSignupResult"></div>
           </div>
@@ -357,6 +374,29 @@
       </div>
     </div>
 
-    <script src="app.js?v=20261225a"></script>
+    <div class="booking-overlay hidden" id="inv-terms-overlay" role="dialog" aria-modal="true" aria-labelledby="inv-terms-title">
+      <div class="inv-terms-card">
+        <h3 id="inv-terms-title">Termos do Programa Sócio Investidor — Barbearia Upgrade</h3>
+        <div class="inv-terms-body">
+          <p><b>1. Natureza do programa.</b> O Sócio Investidor é um contrato particular de investimento celebrado entre o investidor e a Barbearia Upgrade (Alisson Maciel Medeiros de Araujo). Não constitui sociedade, ação, quota societária ou valor mobiliário. O investidor não adquire participação na empresa, direito a voto ou poder de gestão.</p>
+          <p><b>2. Elegibilidade.</b> A adesão é exclusiva a clientes com o Sócio Upgrade ativo. Anuidade pendente ou vencida impede a adesão e a ativação do investimento.</p>
+          <p><b>3. Cotas e valor mínimo.</b> O investimento é dividido em cotas de R$ 100,00 (cem reais). O valor mínimo de adesão é de R$ 500,00 (cinco cotas), e o valor total deve ser múltiplo de R$ 100,00.</p>
+          <p><b>4. Faixas e rentabilidade.</b> O retorno é calculado sobre o capital investido, conforme o prazo escolhido: 1 (um) ano — 20% ao ano; 2 (dois) anos — 25% ao ano; 5 (cinco) anos — 30% ao ano.</p>
+          <p><b>5. Dividendos.</b> Os dividendos são pagos trimestralmente, até o dia 10 dos meses de março, junho, setembro e dezembro, exclusivamente por Pix, na chave Pix cadastrada pelo investidor. É responsabilidade do investidor informar e manter atualizada a chave Pix correta; os pagamentos realizados na chave cadastrada consideram-se devidamente efetuados.</p>
+          <p><b>6. Ativação.</b> O cadastro é registrado como "Aguardando Pix" e o investimento somente se torna ativo, com o início da contagem do prazo, após a confirmação do recebimento do valor pelo administrador.</p>
+          <p><b>7. Capital e liquidez.</b> O capital investido não pode ser resgatado antes do fim do prazo contratado. Durante o prazo, são pagos apenas os dividendos trimestrais. Ao fim do prazo, o investidor poderá optar por renovar o investimento, nas condições da faixa do novo prazo, ou receber a devolução integral do capital, por Pix, na chave cadastrada.</p>
+          <p><b>8. Dados do investidor.</b> O CPF é obrigatório e é utilizado para a identificação do investidor e a formalização do contrato. A chave Pix cadastrada deve ser de titularidade do investidor.</p>
+          <p><b>9. Riscos.</b> O investidor declara ciência de que: (i) trata-se de contrato particular, sem garantia do Fundo Garantidor de Créditos (FGC) ou de qualquer instituição financeira; (ii) não se trata de depósito bancário nem de aplicação financeira regulada; e (iii) o pagamento dos dividendos e a devolução do capital dependem da capacidade financeira da Barbearia Upgrade.</p>
+          <p><b>10. Foro.</b> Fica eleito o foro da comarca de Assu/RN para dirimir quaisquer questões decorrentes deste programa.</p>
+          <p>Ao marcar "Li e concordo", o investidor declara ter lido e aceito integralmente estes termos. O aceite é registrado com data e hora.</p>
+        </div>
+        <div class="btn-row" style="margin-top:14px">
+          <button class="btn btn-gold" id="btnInvTermsAgree" type="button">Já li — concordo</button>
+          <button class="btn btn-ghost" id="btnInvTermsClose" type="button">Fechar</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js?v=20261225b"></script>
   </body>
 </html>

@@ -896,6 +896,22 @@ $("invSignCpf").addEventListener("input", e => {
   e.target.value = d;
 });
 $("btnInvestorSignup").addEventListener("click", submitInvestorSignup);
+/* Termos do Sócio Investidor (25/12/2026): o cliente abre os termos,
+   lê e marca "Li e concordo" — sem o aceite, o botão de investir fica
+   travado na tela e o servidor também recusa o cadastro. */
+function setInvTermsOpen(open){
+  const ov = $("inv-terms-overlay");
+  if (ov) ov.classList.toggle("hidden", !open);
+}
+$("btnInvTerms").addEventListener("click", () => setInvTermsOpen(true));
+$("btnInvTermsClose").addEventListener("click", () => setInvTermsOpen(false));
+$("inv-terms-overlay").addEventListener("click", (e) => { if (e.target === e.currentTarget) setInvTermsOpen(false); });
+$("btnInvTermsAgree").addEventListener("click", () => {
+  const chk = $("invTermsCheck");
+  if (chk){ chk.checked = true; chk.dispatchEvent(new Event("change")); }
+  setInvTermsOpen(false);
+});
+$("invTermsCheck").addEventListener("change", (e) => { $("btnInvestorSignup").disabled = !e.target.checked; });
 async function submitInvestorSignup(){
   clearApiError();
   const errEl = $("invSignError");
@@ -910,25 +926,27 @@ async function submitInvestorSignup(){
   if (cpf.length !== 11){ errEl.textContent = "Informe seu CPF (11 dígitos) — ele é obrigatório no contrato."; errEl.classList.add("show"); return; }
   if (pixKey.replace(/\s+/g, "").length < 5){ errEl.textContent = "Informe a sua chave Pix (CPF, CNPJ, e-mail, telefone ou chave aleatória) — é nela que você vai receber os dividendos e o capital."; errEl.classList.add("show"); return; }
   if (v.cotas < 5){ errEl.textContent = "O investimento mínimo é 5 cotas (R$ 500)."; errEl.classList.add("show"); return; }
+  if (!($("invTermsCheck") && $("invTermsCheck").checked)){ errEl.textContent = "Para concluir, abra os Termos do Sócio Investidor, leia e marque \"Li e concordo\"."; errEl.classList.add("show"); return; }
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
   const btn = $("btnInvestorSignup");
   btn.disabled = true;
   const box = $("investorSignupResult");
   box.innerHTML = `<p class="muted">Enviando seu pedido…</p>`;
   try {
-    const r = await api("requestInvestor", { phone, name, cpf, pixKey, amount: v.amount, termYears: v.term.years });
+    const r = await api("requestInvestor", { phone, name, cpf, pixKey, amount: v.amount, termYears: v.term.years, termsAccepted: true });
     box.innerHTML = `<div class="alert ok">Pedido registrado, ${escHtml(name)}! Agora pague os ${moneyBR(r.amount)} no Pix abaixo. O investimento fica ativo assim que o Alysson confirmar o recebimento — o ciclo começa na confirmação.</div>
       ${invPixPanelHtml(r.amount)}
       <p class="inv-status">Aguardando confirmação do Pix</p>
       <p class="muted">${v.cotas} ${v.cotas === 1 ? "cota" : "cotas"} de R$ 100 · faixa de ${termLabelBR(v.term.years)} · ${v.term.rate}% ao ano · dividendo de ${moneyBR(v.div)} por trimestre · capital de volta no fim do prazo.</p>`;
     wireInvPixCopy(box);
     $("invSignName").value = ""; $("invSignPhone").value = ""; $("invSignCpf").value = ""; $("invSignPixKey").value = "";
+    if ($("invTermsCheck")) $("invTermsCheck").checked = false;
   } catch (e){
     box.innerHTML = "";
     errEl.textContent = e.message;
     errEl.classList.add("show");
   } finally {
-    btn.disabled = false;
+    btn.disabled = !($("invTermsCheck") && $("invTermsCheck").checked);
   }
 }
 
