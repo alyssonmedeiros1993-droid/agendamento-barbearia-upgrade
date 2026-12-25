@@ -85,6 +85,13 @@ function reminderText(a){
 function confirmText(a){
   return `Olá, ${a.name}! Passando para confirmar seu horário na Barbearia Upgrade: ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")}, ${fmtDateLongBR(a.date)} às ${a.time}. Te espero!\n\nQuando você quiser agendar a próxima vez, pode utilizar esse link: https://alyssonmedeiros1993-droid.github.io/agendamento-barbearia-upgrade/`;
 }
+/* Lembrete de retorno (25/12/2026): o Alysson toca no botão quando o
+   cliente está na barbearia, a conversa abre com o texto pronto e ele
+   PROGRAMA o envio dentro do WhatsApp para 7 ou 15 dias depois.
+   Começa pelo nome, sem cumprimento, sem preço, e fecha com o link. */
+function returnText(a, days){
+  return `${a.name}, seu último atendimento foi há ${days} dias. Se quiser agendar novamente, está aqui o link: https://alyssonmedeiros1993-droid.github.io/agendamento-barbearia-upgrade/`;
+}
 function fmtDateBR(iso){
   if (!iso) return "—";
   const p = String(iso).split("-");
@@ -650,6 +657,11 @@ function openApptDetail(a){
       <button data-act="wa" type="button">Confirmar no WhatsApp</button>
       ${a.status === "agendado" ? `<button data-act="minutes" type="button">Editar tempo</button>` : ""}
     </div>
+    <p class="muted small" style="margin:12px 0 6px"><b>Lembrete de retorno no WhatsApp</b> — toque num botão para abrir a conversa com o texto pronto e programe o envio no WhatsApp:</p>
+    <div class="actions">
+      <button data-act="ret7" type="button">Lembrete de 7 dias</button>
+      <button data-act="ret15" type="button">Lembrete de 15 dias</button>
+    </div>
     ${a.status === "agendado" ? `<div class="edit-panel minutes-edit hidden">
       <p><b>Tempo do atendimento</b> · atual: <b>${a.minutes || 30} min</b> (${a.time}–${end}) · padrão: ${stdMin} min</p>
       ${isCustom ? `<p class="muted small">Tempo personalizado de ${a.name} para ${a.services.map(s => SERVICE_LABEL[s] || s).join(" + ")} — fica guardado e vale nos próximos agendamentos dele.</p>` : ""}
@@ -674,6 +686,8 @@ function openApptDetail(a){
         return;
       }
       if (btn.dataset.act === "wa"){ window.open(waUrl_(a.phone) + "?text=" + encodeURIComponent(confirmText(a)), "_blank"); return; }
+      if (btn.dataset.act === "ret7"){ window.open(waUrl_(a.phone) + "?text=" + encodeURIComponent(returnText(a, 7)), "_blank"); return; }
+      if (btn.dataset.act === "ret15"){ window.open(waUrl_(a.phone) + "?text=" + encodeURIComponent(returnText(a, 15)), "_blank"); return; }
       if (btn.dataset.act === "paid"){
         if (a.paid){ await api("setPayment", { token: state.staffToken, id: a.id, paid: false }); }
         else {
