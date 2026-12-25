@@ -390,7 +390,13 @@ document.querySelectorAll("#reminderRow button").forEach(b => b.addEventListener
 async function confirmBooking(){
   clearApiError();
   if (state.identifying){ alert("Identificando seu número, aguarde um instante e toque de novo."); return; }
-  if (!apiConfigured()){ $("noApi").classList.remove("hidden"); window.scrollTo({ top: 0 }); return; }
+  /* Resposta imediata ao toque (pedido do Alysson, 25/12/2026): a tela
+     "Agendando seu horário…" com a rodinha girando aparece NA HORA, antes
+     de qualquer conferência — o cliente nunca toca em confirmar e fica
+     olhando para a página sem resposta. */
+  setConfirmBusy(true);
+  showBookingOverlay(true);
+  if (!apiConfigured()){ showBookingOverlay(false); setConfirmBusy(false); $("noApi").classList.remove("hidden"); window.scrollTo({ top: 0 }); return; }
   const name = $("name").value.trim();
   let firstBad = null;
   if (!state.services.size){ showError("err-service"); firstBad = firstBad || "services"; }
@@ -403,6 +409,8 @@ async function confirmBooking(){
   else state.phone = phoneDigits;
   if (!name){ showError("err-name"); $("name").classList.add("invalid"); firstBad = firstBad || "name"; }
   if (firstBad){
+    showBookingOverlay(false);
+    setConfirmBusy(false);
     const el = $(firstBad);
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     if (firstBad === "name") el.focus({ preventScroll: true });
@@ -414,8 +422,6 @@ async function confirmBooking(){
      mudam na hora, e uma tela "Agendando..." aparece por cima. Antes, só o
      botão do formulário mudava e no celular não aparecia nada enquanto o
      servidor respondia — o cliente achava que não tinha agendado. */
-  setConfirmBusy(true);
-  showBookingOverlay(true);
   try {
     const r = await api("createAppointment", {
       phone: state.phone, name: state.name, services: p.services,
@@ -425,7 +431,10 @@ async function confirmBooking(){
     showBookingOverlay(false);
     $("successText").textContent = `${state.name}, seu ${p.services.map(s => SERVICE_LABEL[s]).join(" + ")} está marcado para ${state.date.split("-").reverse().join("/")} às ${state.time} (${p.minutes} min) — total ${money(r.total ?? p.total)}.`;
     $("agendar").classList.add("hidden"); $("mine").classList.add("hidden"); $("success").classList.remove("hidden");
-    window.scrollTo({ top: 0 });
+    /* Rola direto para o "Agendado com sucesso" (pedido do Alysson,
+       25/12/2026): antes rolava para o topo da página e o cliente não via
+       a confirmação, que fica no meio da página. */
+    requestAnimationFrame(() => { $("success").scrollIntoView({ behavior: "smooth", block: "start" }); });
   } catch (e){ showBookingOverlay(false); showApiError(e.message); }
   setConfirmBusy(false);
 }
