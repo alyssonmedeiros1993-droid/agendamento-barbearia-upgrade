@@ -1154,3 +1154,27 @@ $("btnInvestorSettings").addEventListener("click", async () => {
 (function init(){
   if (state.staffToken){ $("pinCard").classList.add("hidden"); $("staffArea").classList.remove("hidden"); loadStaff(); }
 })();
+
+// ===== Navegação por abas (pedido do Alysson, 25/12/2026): ícones em cima, toca e abre =====
+(function tabs(){
+  var groups = {
+    agenda: ["agendaCard", "newBookingCard", "upcomingCard"],
+    socios: ["membersCard"],
+    caixa: ["caixaCard"],
+    investidor: ["investorCard"],
+    ajustes: ["settingsCard"]
+  };
+  var all = ["agendaCard", "newBookingCard", "upcomingCard", "membersCard", "caixaCard", "investorCard", "settingsCard"];
+  function show(name){
+    all.forEach(function(id){ var el = document.getElementById(id); if (el) el.classList.add("tabhidden"); });
+    (groups[name] || []).forEach(function(id){ var el = document.getElementById(id); if (el) el.classList.remove("tabhidden"); });
+    var btns = document.querySelectorAll("#tabBar button");
+    btns.forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-tab") === name); });
+    if (name === "caixa" && typeof refreshCaixa === "function") { refreshCaixa(); }
+    var bar = document.getElementById("tabBar");
+    if (bar) bar.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  var bar = document.getElementById("tabBar");
+  if (bar) bar.addEventListener("click", function(e){ var b = e.target.closest("button[data-tab]"); if (b) show(b.getAttribute("data-tab")); });
+  show("agenda");
+})();

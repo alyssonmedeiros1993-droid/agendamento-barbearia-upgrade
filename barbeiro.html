@@ -11,6 +11,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css?v=20261223i" />
+    <style>
+      .tabbar{position:sticky;top:8px;z-index:30;display:flex;gap:8px;flex-wrap:wrap;background:var(--panel,#0c1a12);border:1px solid var(--gold,#c9a227);border-radius:14px;padding:8px;margin-bottom:14px}
+      .tabbar button{flex:1 1 auto;min-width:96px;padding:12px 8px;border-radius:10px;border:1px solid var(--gold,#c9a227);background:transparent;color:var(--ink,#f6efdd);font:600 15px Archivo,system-ui,sans-serif;cursor:pointer}
+      .tabbar button.active{background:var(--gold,#c9a227);color:#0c1a12}
+      .tabhidden{display:none!important}
+    </style>
   </head>
   <body>
     <header class="wrap site-head">
@@ -49,7 +55,14 @@
   </div>
 
   <div id="staffArea" class="hidden">
-    <div class="card">
+    <nav class="tabbar" id="tabBar" aria-label="Áreas do barbeiro">
+      <button type="button" data-tab="agenda" class="active">Agenda</button>
+      <button type="button" data-tab="socios">Sócios</button>
+      <button type="button" data-tab="caixa">Caixa</button>
+      <button type="button" data-tab="investidor">Investidor</button>
+      <button type="button" data-tab="ajustes">Ajustes</button>
+    </nav>
+    <div class="card" id="agendaCard">
       <div class="btn-row">
         <button class="btn btn-green" id="btnToday" type="button">Hoje</button>
         <button class="btn btn-ghost" id="btnPrevDay" type="button">◀ Dia anterior</button>
@@ -108,13 +121,13 @@
       <p id="nbMsg" class="muted small"></p>
     </div>
 
-    <div class="card">
+    <div class="card" id="upcomingCard">
       <h2>Próximos agendamentos</h2>
       <p class="sub">Todos os agendamentos dos próximos 14 dias, em todos os dias — não só o dia selecionado acima.</p>
       <div id="upcoming"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="membersCard">
       <h2>Sócios Upgrade</h2>
       <p class="sub">Setor administrativo: aqui você confirma o recebimento do Pix, vê quem está para vencer e edita as datas. O administrativo só confirma o recebimento e edita as datas — não faz Pix nem renova pagando.</p>
       <div class="btn-row" id="memberFilters" style="margin-bottom:10px">
@@ -249,7 +262,7 @@
       <p id="investorMsg" class="muted small"></p>
     </div>
 
-    <div class="card">
+    <div class="card" id="settingsCard">
       <h2>Ajustes</h2>
       <p class="sub">Chave Pix para receber a anuidade do Sócio Upgrade. Mostrada só aqui, para o barbeiro.</p>
       <div class="pixbox">Chave Pix (CNPJ): <code>62.000.184/0001-47</code><br>
@@ -309,6 +322,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261223j"></script>
+    <script src="barbeiro.js?v=20261225a"></script>
   </body>
 </html>
