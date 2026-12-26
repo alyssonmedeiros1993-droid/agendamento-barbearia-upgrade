@@ -160,6 +160,20 @@
       <p id="membersMsg" class="muted small"></p>
     </div>
 
+    <div class="card" id="couponsCard">
+      <h2>Cupons de influenciador</h2>
+      <p class="sub">Crie um código para cada influenciador e distribua. Quem agenda com o cupom paga <b>preço de Sócio Upgrade</b> naquele agendamento — só cliente novo (quem ainda não tem cadastro) e só uma vez por pessoa. Não vira sócio: é um agendamento só.</p>
+      <label for="cpCode">Código do cupom</label>
+      <input id="cpCode" type="text" autocomplete="off" placeholder="Ex.: MARIA10">
+      <label for="cpLabel">Influenciador (opcional)</label>
+      <input id="cpLabel" type="text" autocomplete="off" placeholder="Ex.: Maria (@maria)">
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-gold" id="btnCreateCoupon" type="button">Criar cupom</button>
+      </div>
+      <p id="couponsMsg" class="muted small"></p>
+      <div id="couponsList"></div>
+    </div>
+
     <div class="card" id="caixaCard">
       <h2>Caixa</h2>
       <p class="sub">O caixa soma sozinho cada comanda recebida. A anuidade do sócio (R$ 199) não entra no caixa — só comandas.</p>
@@ -326,6 +340,6 @@
       <p>Av. Senador João Câmara, 751 — Centro</p>
     </footer>
 
-    <script src="barbeiro.js?v=20261225d"></script>
+    <script src="barbeiro.js?v=20261226a"></script>
   </body>
 </html>

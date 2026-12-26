@@ -95,6 +95,7 @@ const state = {
   memberSaved: 0, memberExpiresOn: null, memberDaysLeft: null,
   services: new Set(), date: "", time: "", reminderMin: 30,
   availability: [], identifying: false,
+  coupon: "", couponValid: false,
 };
 const DOW_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const MONTHS_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -248,7 +249,7 @@ function socioTotalsForSelection(){
   return { seg: seg.total, qua: qua.total, saving: Math.max(seg.saving, qua.saving), single: sel.length === 1 };
 }
 function updateSummary(){
-  const p = priceComanda([...state.services], state.isMember, state.date || localToday());
+  const p = priceComanda([...state.services], couponEffective(), state.date || localToday());
   $("sum-service").textContent = p.services.length ? p.services.map(s => SERVICE_LABEL[s]).join(" + ") : "—";
   const d = state.date ? new Date(state.date + "T12:00:00") : null;
   $("sum-day").textContent = d ? DOW_SHORT[d.getDay()] + ", " + d.getDate() + " de " + MONTHS_SHORT[d.getMonth()] : "—";
@@ -259,6 +260,9 @@ function updateSummary(){
   if (state.services.size && state.isMember && p.saving > 0){
     savingEl.textContent = "Você economiza " + money(p.saving) + " como sócio" + (state.memberSaved > 0 ? " · você já economizou " + money(state.memberSaved) : "");
     savingEl.classList.add("show");
+  } else if (state.services.size && state.couponValid && p.saving > 0){
+    savingEl.textContent = "Você economiza " + money(p.saving) + " com o cupom (preço de sócio)";
+    savingEl.classList.add("show");
   } else if (state.isMember && state.memberSaved > 0){
     savingEl.textContent = "Você já economizou " + money(state.memberSaved) + " como sócio";
     savingEl.classList.add("show");
@@ -268,7 +272,7 @@ function updateSummary(){
   const callout = $("sum-socio-callout");
   const serviceInvite = $("service-invite");
   const mbInvite = $("mb-invite");
-  if (state.isMember){
+  if (state.isMember || state.couponValid){
     callout.classList.remove("show");
     serviceInvite.hidden = true;
     mbInvite.hidden = true;
@@ -346,6 +350,7 @@ async function autoIdentify(){
     }
     hideError("err-phone");
     renderServices(); renderTimes(); updateSummary(); refreshInvestorGate();
+    if ($("coupon").value.trim()) validateCoupon();
   } catch (e){
     /* Falha na identificação (B7): some a caixa "Conferindo seu número…"
        e o texto volta ao normal — antes ela ficava presa na tela. */
@@ -368,6 +373,12 @@ $("phone").addEventListener("input", () => {
   clearTimeout(identifyTimer);
   const phone = onlyDigits($("phone").value);
   if (phone.length >= 10 && phone.length <= 11) identifyTimer = setTimeout(autoIdentify, 500);
+  /* Trocou o número: o cupom conferido era daquele número — confere de novo. */
+  if ($("coupon").value.trim()){
+    state.couponValid = false;
+    clearTimeout(couponTimer);
+    couponTimer = setTimeout(validateCoupon, 700);
+  }
 });
 $("name").addEventListener("input", function(){
   this.classList.remove("invalid"); hideError("err-name");
@@ -378,6 +389,57 @@ $("socioCpf").addEventListener("input", e => {
   else if (d.length > 6) d = d.replace(/(\d{3})(\d{3})(\d{0,3})/, "$1.$2.$3");
   else if (d.length > 3) d = d.replace(/(\d{3})(\d{0,3})/, "$1.$2");
   e.target.value = d;
+});
+
+/* ---------- cupom de influenciador (26/12/2026) ---------- */
+/* Cliente novo com cupom válido paga PREÇO DE SÓCIO neste agendamento
+   (um só, sem virar sócio). A conferência da tela é no servidor
+   (checkCoupon) e NÃO consome o cupom — o uso só é gravado quando o
+   agendamento é criado. A palavra final é sempre do servidor: ao
+   confirmar, o código digitado vai junto e o servidor valida de novo.
+   Sócio ativo nem precisa de cupom (já paga preço de sócio): para ele o
+   cupom é ignorado e não é consumido. */
+function couponEffective(){ return state.isMember || state.couponValid; }
+let couponSeq = 0, couponTimer = null;
+async function validateCoupon(){
+  const code = $("coupon").value.trim().toUpperCase();
+  state.coupon = code;
+  const box = $("couponBox"), res = $("couponResult");
+  if (!code){ state.couponValid = false; box.classList.add("hidden"); updateSummary(); return; }
+  if (state.isMember){
+    state.couponValid = false;
+    box.classList.remove("hidden");
+    res.innerHTML = `<div class="alert ok">Você já é Sócio Upgrade — o preço de sócio já é o seu, nem precisa de cupom.</div>`;
+    updateSummary(); return;
+  }
+  const phone = onlyDigits($("phone").value);
+  if (phone.length < 10 || phone.length > 11){
+    state.couponValid = false;
+    box.classList.remove("hidden");
+    res.innerHTML = `<div class="alert">Digite seu WhatsApp acima para conferir o cupom.</div>`;
+    updateSummary(); return;
+  }
+  if (!apiConfigured()){ state.couponValid = false; box.classList.add("hidden"); updateSummary(); return; }
+  const seq = ++couponSeq;
+  box.classList.remove("hidden");
+  res.innerHTML = `<div class="alert">Conferindo o cupom…</div>`;
+  try {
+    const r = await api("checkCoupon", { phone, code });
+    if (seq !== couponSeq) return;
+    state.couponValid = !!r.valid;
+    res.innerHTML = r.valid
+      ? `<div class="alert ok">Cupom aplicado! Você paga <b>preço de sócio</b> neste agendamento.</div>`
+      : `<div class="alert warn">${escHtml(r.error || "Cupom inválido.")}</div>`;
+  } catch (e){
+    if (seq !== couponSeq) return;
+    state.couponValid = false;
+    res.innerHTML = `<div class="alert warn">Não deu para conferir o cupom agora — a conferência final acontece ao confirmar o agendamento.</div>`;
+  }
+  updateSummary();
+}
+$("coupon").addEventListener("input", () => {
+  clearTimeout(couponTimer);
+  couponTimer = setTimeout(validateCoupon, 600);
 });
 
 /* ---------- lembrete no WhatsApp ---------- */
@@ -417,7 +479,7 @@ async function confirmBooking(){
     return;
   }
   state.name = name;
-  const p = priceComanda([...state.services], state.isMember, state.date);
+  const p = priceComanda([...state.services], couponEffective(), state.date);
   /* Resposta imediata: os DOIS botões (o do formulário e o fixo do celular)
      mudam na hora, e uma tela "Agendando..." aparece por cima. Antes, só o
      botão do formulário mudava e no celular não aparecia nada enquanto o
@@ -426,10 +488,13 @@ async function confirmBooking(){
     const r = await api("createAppointment", {
       phone: state.phone, name: state.name, services: p.services,
       date: state.date, time: state.time, reminderMinutes: state.reminderMin || null,
+      /* Cupom: vai o código digitado (menos para sócio, que não precisa);
+         o servidor valida de novo e só aplica se estiver tudo certo. */
+      couponCode: (!state.isMember && state.coupon) ? state.coupon : undefined,
     });
     if (r.conflict){ showBookingOverlay(false); setConfirmBusy(false); alert("Esse horário acabou de ser ocupado. Escolha outro horário."); await loadAvailability(); renderTimes(); return; }
     showBookingOverlay(false);
-    $("successText").textContent = `${state.name}, seu ${p.services.map(s => SERVICE_LABEL[s]).join(" + ")} está marcado para ${state.date.split("-").reverse().join("/")} às ${state.time} (${p.minutes} min) — total ${money(r.total ?? p.total)}.`;
+    $("successText").textContent = `${state.name}, seu ${p.services.map(s => SERVICE_LABEL[s]).join(" + ")} está marcado para ${state.date.split("-").reverse().join("/")} às ${state.time} (${p.minutes} min) — total ${money(r.total ?? p.total)}.` + (r.couponApplied ? " Cupom aplicado: preço de sócio." : "");
     $("agendar").classList.add("hidden"); $("mine").classList.add("hidden"); $("success").classList.remove("hidden");
     /* Rola direto para o "Agendado com sucesso" (pedido do Alysson,
        25/12/2026): antes rolava para o topo da página e o cliente não via

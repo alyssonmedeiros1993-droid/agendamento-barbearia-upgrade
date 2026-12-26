@@ -321,6 +321,7 @@ async function loadStaff(){
   else { const ml = $("membersList"); if (ml) ml.innerHTML = `<p class="muted">Não consegui carregar os sócios agora.</p>`; }
   refreshCaixa();
   loadInvestor();
+  loadCoupons();
 }
 async function apiWithRetry(action, payload){
   try { return { ok: true, data: await api(action, payload) }; }
@@ -396,6 +397,63 @@ document.querySelectorAll("#memberFilters button").forEach(b => b.addEventListen
   state.membersFilter = b.dataset.filter;
   renderMembers(membersCache);
 }));
+/* ---------- cupons de influenciador (26/12/2026) ----------
+   O barbeiro cria um código por influenciador. Cliente novo que agenda
+   com o cupom paga preço de sócio naquele agendamento (uma vez por
+   pessoa, só quem não tem cadastro). Aqui ele cria, ativa/desativa,
+   exclui e vê quantas vezes cada cupom foi usado. */
+async function loadCoupons(){
+  const box = $("couponsList"); if (!box) return;
+  try {
+    const r = await api("listCoupons", { token: state.staffToken });
+    renderCoupons(r.coupons || []);
+  } catch (e){
+    box.innerHTML = `<p class="muted">Não consegui carregar os cupons agora.</p>`;
+  }
+}
+function renderCoupons(coupons){
+  const box = $("couponsList"); if (!box) return;
+  if (!coupons.length){ box.innerHTML = `<p class="muted">Nenhum cupom criado ainda.</p>`; return; }
+  box.innerHTML = coupons.map(c => `<div class="member-row">
+      <div class="member-info"><b>🎟️ ${c.code}</b>
+        <span class="tag ${c.active ? "tag-ativo" : "tag-vencido"}">${c.active ? "Ativo" : "Desativado"}</span><br>
+        <span class="muted small">${c.label ? c.label + " · " : ""}usado ${c.uses} vez${c.uses === 1 ? "" : "es"}</span></div>
+      <div class="member-actions">
+        <button class="btn btn-ghost" type="button" data-cptoggle="${c.code}">${c.active ? "Desativar" : "Ativar"}</button>
+        <button class="btn btn-ghost" type="button" data-cpdel="${c.code}">Excluir</button>
+      </div></div>`).join("");
+  box.querySelectorAll("button[data-cptoggle]").forEach(b => b.addEventListener("click", async () => {
+    const c = coupons.find(x => x.code === b.dataset.cptoggle); if (!c) return;
+    b.disabled = true;
+    try {
+      await api("setCouponActive", { token: state.staffToken, code: c.code, active: !c.active });
+      $("couponsMsg").textContent = `Cupom ${c.code} ${c.active ? "desativado" : "ativado"}.`;
+      loadCoupons();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+  box.querySelectorAll("button[data-cpdel]").forEach(b => b.addEventListener("click", async () => {
+    if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "Tocar de novo para excluir"; return; }
+    b.disabled = true;
+    try {
+      await api("deleteCoupon", { token: state.staffToken, code: b.dataset.cpdel });
+      $("couponsMsg").textContent = `Cupom ${b.dataset.cpdel} excluído.`;
+      loadCoupons();
+    } catch (e){ showApiError(e.message); b.disabled = false; }
+  }));
+}
+$("btnCreateCoupon").addEventListener("click", async () => {
+  const code = $("cpCode").value.trim().toUpperCase();
+  const label = $("cpLabel").value.trim();
+  if (!code){ $("couponsMsg").textContent = "Digite o código do cupom (ex.: MARIA10)."; return; }
+  const btn = $("btnCreateCoupon"); btn.disabled = true; btn.textContent = "Criando…";
+  try {
+    const r = await api("createCoupon", { token: state.staffToken, code, label });
+    $("couponsMsg").textContent = `Cupom ${r.coupon.code} criado e ativo. É só passar esse código para o influenciador distribuir.`;
+    $("cpCode").value = ""; $("cpLabel").value = "";
+    loadCoupons();
+  } catch (e){ $("couponsMsg").textContent = "Erro: " + e.message; }
+  btn.disabled = false; btn.textContent = "Criar cupom";
+});
 /* Editar as datas do sócio: início e vencimento independentes (v8, A5).
    O início vem em branco (manter o atual); o vencimento vem preenchido
    com o atual. O backend só muda o que for enviado. */
@@ -650,6 +708,7 @@ function openApptDetail(a){
     <button type="button" class="sheet-detail-close" aria-label="Fechar detalhes">✕</button></div>
     <p><b>${a.name}</b> · ${fmtPhone(a.phone)}</p>
     <p>${money(a.total)} · ${a.paid ? "pago ✓" : "pagamento pendente"} · ${a.status === "concluido" ? "concluído" : a.status === "faltou" ? "faltou" : "agendado"}</p>
+    ${a.couponCode ? `<p>🎟️ Cupom <b>${a.couponCode}</b> — preço de sócio aplicado neste agendamento</p>` : ""}
     <div class="actions">
       <button data-act="paid" type="button">${a.paid ? "Desfazer recebido" : "Receber (Pix/dinheiro/cartão)"}</button>
       <button data-act="done" type="button">Concluir</button>
@@ -1271,12 +1330,12 @@ $("btnInvestorSettings").addEventListener("click", async () => {
 (function tabs(){
   var groups = {
     agenda: ["agendaCard", "newBookingCard", "upcomingCard"],
-    socios: ["membersCard"],
+    socios: ["membersCard", "couponsCard"],
     caixa: ["caixaCard"],
     investidor: ["investorCard"],
     ajustes: ["settingsCard"]
   };
-  var all = ["agendaCard", "newBookingCard", "upcomingCard", "membersCard", "caixaCard", "investorCard", "settingsCard"];
+  var all = ["agendaCard", "newBookingCard", "upcomingCard", "membersCard", "couponsCard", "caixaCard", "investorCard", "settingsCard"];
   function show(name){
     all.forEach(function(id){ var el = document.getElementById(id); if (el) el.classList.add("tabhidden"); });
     (groups[name] || []).forEach(function(id){ var el = document.getElementById(id); if (el) el.classList.remove("tabhidden"); });
