@@ -417,7 +417,9 @@ function renderCoupons(coupons){
   box.innerHTML = coupons.map(c => `<div class="member-row">
       <div class="member-info"><b>🎟️ ${c.code}</b>
         <span class="tag ${c.active ? "tag-ativo" : "tag-vencido"}">${c.active ? "Ativo" : "Desativado"}</span><br>
-        <span class="muted small">${c.label ? c.label + " · " : ""}usado ${c.uses} vez${c.uses === 1 ? "" : "es"}</span></div>
+        <span class="muted small">${c.label ? c.label + " · " : ""}usado ${c.uses} vez${c.uses === 1 ? "" : "es"}</span>
+        ${(c.usesList && c.usesList.length) ? `<div style="margin-top:6px">${c.usesList.map(u => `<div class="small">👤 ${u.name || "Cliente"} · ${fmtPhone(u.phone)}${u.date ? ` · agendou ${fmtDateBR(u.date)}${u.time ? " às " + u.time : ""}` : ""} · ${money(u.total || 0)}${u.status === "concluido" ? " · concluído ✓" : ""}</div>`).join("")}</div>` : ""}
+      </div>
       <div class="member-actions">
         <button class="btn btn-ghost" type="button" data-cptoggle="${c.code}">${c.active ? "Desativar" : "Ativar"}</button>
         <button class="btn btn-ghost" type="button" data-cpdel="${c.code}">Excluir</button>
