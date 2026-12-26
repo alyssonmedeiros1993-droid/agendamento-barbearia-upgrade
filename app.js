@@ -556,7 +556,7 @@ $("btnSocio").addEventListener("click", async () => {
   clearApiError();
   const phone = onlyDigits($("socioPhone").value), name = $("socioName").value.trim(), cpf = $("socioCpf").value;
   if (phone.length < 10 || !name){ alert("Informe WhatsApp e nome."); return; }
-  if (!validCpf(cpf)){ alert("CPF inválido. Confira os 11 dígitos."); return; }
+  if (cpf.trim() && !validCpf(cpf)){ alert("CPF inválido. Confira os 11 dígitos — ou deixe o campo vazio, ele é opcional."); return; }
   if (!apiConfigured()){ $("noApi").classList.remove("hidden"); return; }
   try {
     const r = await api("requestMembership", { phone, name, cpf: onlyDigits(cpf) });
