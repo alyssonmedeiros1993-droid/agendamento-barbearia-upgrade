@@ -734,6 +734,15 @@ function openApptDetail(a){
      comanda (ou o servidor marcou isCustom). É esse tempo que fica
      guardado por cliente e serviços para os próximos agendamentos. */
   const isCustom = a.isCustom === true || (a.minutes || 30) !== stdMin;
+  /* Serviços que ainda cabem nesta comanda (27/12/2026): o que já está
+     nela não se repete, e "combo" já cobre corte e barba. Adicionar usa
+     a action updateAppointment do servidor, que normaliza (corte+barba
+     viram combo), recalcula o preço na tabela certa (sócio/cupom) e o
+     tempo do novo conjunto, e recusa se bater em outro agendamento ou
+     passar das 21h. */
+  const coveredSvc = new Set(a.services);
+  if (coveredSvc.has("combo")){ coveredSvc.add("corte"); coveredSvc.add("barba"); }
+  const addableSvc = ["corte", "barba", "sobrancelha", "progressiva"].filter(s => !coveredSvc.has(s));
   const el = document.createElement("div");
   el.className = "sheet-detail-backdrop";
   el.innerHTML = `<div class="sheet-detail" role="dialog" aria-modal="true" aria-label="Detalhes do agendamento de ${a.name}">
@@ -748,6 +757,7 @@ function openApptDetail(a){
       <button data-act="cancel" type="button">Cancelar</button>
       <button data-act="wa" type="button">Confirmar no WhatsApp</button>
       ${a.status === "agendado" ? `<button data-act="minutes" type="button">Editar tempo</button>` : ""}
+      ${a.status === "agendado" && addableSvc.length ? `<button data-act="addsvc" type="button">Adicionar serviço</button>` : ""}
     </div>
     <p class="muted small" style="margin:12px 0 6px"><b>Lembrete de retorno no WhatsApp</b> — toque num botão para abrir a conversa com o texto pronto e programe o envio no WhatsApp:</p>
     <div class="actions">
@@ -767,6 +777,13 @@ function openApptDetail(a){
         ${isCustom ? `<button class="btn btn-ghost" type="button" data-min-reset>Voltar ao padrão (${stdMin} min)</button>` : ""}
       </div>
       <p class="minutes-msg muted small"></p>
+    </div>` : ""}
+    ${a.status === "agendado" && addableSvc.length ? `<div class="edit-panel addsvc-edit hidden">
+      <p><b>Adicionar serviço</b> — toque no serviço que o cliente fez a mais. O preço e o tempo da comanda são recalculados na hora${(a.services.includes("corte") || a.services.includes("barba")) && !a.services.includes("combo") ? " (corte + barba viram combo)" : ""}.</p>
+      <div class="btn-row addsvc-list" style="margin:.4rem 0">
+        ${addableSvc.map(s => `<button class="btn btn-ghost" type="button" data-addsvc="${s}">${SERVICE_LABEL[s] || s}</button>`).join("")}
+      </div>
+      <p class="addsvc-msg muted small"></p>
     </div>` : ""}</div>`;
   el.addEventListener("click", (e) => { if (e.target === el) closeApptDetail(); });
   el.querySelector(".sheet-detail-close").addEventListener("click", closeApptDetail);
@@ -774,6 +791,11 @@ function openApptDetail(a){
     try {
       if (btn.dataset.act === "minutes"){
         const panel = el.querySelector(".minutes-edit");
+        if (panel) panel.classList.toggle("hidden");
+        return;
+      }
+      if (btn.dataset.act === "addsvc"){
+        const panel = el.querySelector(".addsvc-edit");
         if (panel) panel.classList.toggle("hidden");
         return;
       }
@@ -840,6 +862,24 @@ function openApptDetail(a){
         refreshDay_();
       } catch (e){ minMsg.textContent = minutesErrorText(e.message); resetBtn.disabled = false; }
     });
+  }
+  /* Adicionar serviço à comanda (27/12/2026): manda o conjunto novo
+     para o servidor (updateAppointment) e reabre os detalhes já com
+     serviços, preço e horário de término recalculados. */
+  const svcPanel = el.querySelector(".addsvc-edit");
+  if (svcPanel){
+    const svcMsg = svcPanel.querySelector(".addsvc-msg");
+    svcPanel.querySelectorAll("button[data-addsvc]").forEach(sb => sb.addEventListener("click", async () => {
+      sb.disabled = true; svcMsg.textContent = "Adicionando…";
+      try {
+        const r = await api("updateAppointment", { token: state.staffToken, id: a.id, services: [...a.services, sb.dataset.addsvc] });
+        if (r && r.conflict){ svcMsg.textContent = "Com esse serviço a mais, o atendimento bate com outro agendamento desse dia. Libere o horário seguinte ou ajuste o tempo."; sb.disabled = false; return; }
+        closeApptDetail();
+        await refreshDay_();
+        const fresh = sheetDayAppts.find(x => x.id === a.id);
+        if (fresh) openApptDetail(fresh);
+      } catch (e){ svcMsg.textContent = e.message; sb.disabled = false; }
+    }));
   }
   document.body.appendChild(el);
   sheetDetailEl = el;
