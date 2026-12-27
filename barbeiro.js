@@ -173,7 +173,7 @@ $("btnCopyPix").addEventListener("click", () => {
 });
 
 /* ---------- agenda do dia ---------- */
-function setStaffDate(d){ state.staffDate = d; $("staffDate").value = d; loadStaff(); }
+function setStaffDate(d){ state.staffDate = d; $("staffDate").value = d; refreshDay_(); }
 $("btnToday").addEventListener("click", () => setStaffDate(localToday()));
 $("btnPrevDay").addEventListener("click", () => setStaffDate(addDaysStr(state.staffDate, -1)));
 $("btnNextDay").addEventListener("click", () => setStaffDate(addDaysStr(state.staffDate, 1)));
@@ -181,7 +181,7 @@ $("staffDate").addEventListener("change", e => setStaffDate(e.target.value));
 $("btnBlock").addEventListener("click", async () => {
   const start = $("blockStart").value.trim(), end = $("blockEnd").value.trim(), reason = $("blockReason").value.trim();
   if (!start || !end || !reason){ alert("Informe início, fim e o motivo do bloqueio."); return; }
-  try { await api("createBlock", { token: state.staffToken, date: state.staffDate, start, end, reason }); loadStaff(); }
+  try { await api("createBlock", { token: state.staffToken, date: state.staffDate, start, end, reason }); refreshDay_(); }
   catch (e){ showApiError(e.message); }
 });
 /* ---------- identificação do cliente no novo agendamento ----------
@@ -274,54 +274,85 @@ $("btnNewBooking").addEventListener("click", async () => {
     setStaffDate(date);
   } catch (e){ showApiError(e.message); msg.textContent = ""; }
 });
-async function loadStaff(){
-  if (!state.staffToken) return;
+function staffWindow_(){
+  const today = localToday();
+  return { from: addDaysStr(state.staffDate < today ? state.staffDate : today, -1),
+           to: addDaysStr(state.staffDate > today ? state.staffDate : today, 14) };
+}
+function paintStaffHead_(){
   $("staffDate").value = state.staffDate;
   if ($("nbDate") && !$("nbDate").value) $("nbDate").value = state.staffDate;
   const d = new Date(state.staffDate + "T12:00:00");
   $("staffDateTitle").textContent = `${["domingo","segunda","terça","quarta","quinta","sexta","sábado"][d.getDay()]}, ${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()}`;
+}
+function renderAgenda_(all, blocks){
+  const day = all.filter(a => a.date === state.staffDate && a.status !== "cancelado");
+  const dayBlocks = blocks.filter(b => b.date === state.staffDate);
+  sheetDayAppts = day; sheetDayBlocks = dayBlocks;
+  renderDaySheet(day, dayBlocks);
+  $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${day.length}</b></div>
+    <div class="kv"><span>Recebido no dia</span><b>${money(day.filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
+  renderUpcoming(all);
+}
+/* Recarga LEVE da agenda (27/12/2026, velocidade): só agendamentos e
+   bloqueios. É o que roda depois de bloquear, agendar, receber,
+   concluir, cancelar, editar tempo e ao trocar de dia — antes tudo
+   isso chamava o loadStaff() inteiro e esperava também sócios, caixa,
+   investidor e cupons, e a folha do dia demorava junto. */
+async function refreshDay_(){
+  if (!state.staffToken) return;
+  paintStaffHead_();
+  const w = staffWindow_();
+  const [apptsR, blocksR] = await Promise.all([
+    apiWithRetry("listAppointments", { token: state.staffToken, from: w.from, to: w.to }),
+    apiWithRetry("listBlocks", { token: state.staffToken, from: w.from, to: w.to }),
+  ]);
+  if (apptsR.ok) renderAgenda_(apptsR.data.appointments || [], blocksR.ok ? (blocksR.data.blocks || []) : []);
+}
+/* Sócios, tempos padrão, caixa, investidor e cupons carregam em
+   segundo plano: NÃO seguram mais a folha do dia (o listMembers era
+   o mais pesado e a agenda esperava por ele à toa). */
+function loadStaffExtras_(){
+  apiWithRetry("listMembers", { token: state.staffToken }).then(membersR => {
+    if (membersR.ok) renderMembers(membersR.data.members || []);
+    else { const ml = $("membersList"); if (ml) ml.innerHTML = `<p class="muted">Não consegui carregar os sócios agora.</p>`; }
+  });
+  /* Tempos padrão do servidor (para a comparação do tempo
+     personalizado e para o formulário em Ajustes); se o servidor
+     ainda não tem a função, fica a tabela fixa DURATIONS. */
+  apiWithRetry("getDefaultDurations", {}).then(durR => {
+    if (durR.ok && durR.data && durR.data.durations) state.defaultDurations = durR.data.durations;
+    fillDurationsForm();
+  });
+  refreshCaixa();
+  loadInvestor();
+  loadCoupons();
+}
+async function loadStaff(){
+  if (!state.staffToken) return;
+  paintStaffHead_();
   clearApiError();
   $("staffSummary").innerHTML = `<p class="muted">Carregando agenda…</p>`;
   $("timeline").innerHTML = `<p class="muted">Carregando agenda…</p>`;
   $("reminders").innerHTML = "";
-  const today = localToday();
   // UMA só busca de agendamentos (28 dias ao redor do dia exibido) e a
   // agenda do dia e a lista de próximos filtram ESSES mesmos dados.
   // Antes eram duas buscas separadas e elas divergiam: a do dia não
   // mostrava o que a de próximos mostrava.
-  const from = addDaysStr(state.staffDate < today ? state.staffDate : today, -1);
-  const to = addDaysStr(state.staffDate > today ? state.staffDate : today, 14);
-  const [apptsR, blocksR, membersR, durR] = await Promise.all([
-    apiWithRetry("listAppointments", { token: state.staffToken, from: from, to: to }),
-    apiWithRetry("listBlocks", { token: state.staffToken, from: from, to: to }),
-    apiWithRetry("listMembers", { token: state.staffToken }),
-    apiWithRetry("getDefaultDurations", {}),
+  const w = staffWindow_();
+  const [apptsR, blocksR] = await Promise.all([
+    apiWithRetry("listAppointments", { token: state.staffToken, from: w.from, to: w.to }),
+    apiWithRetry("listBlocks", { token: state.staffToken, from: w.from, to: w.to }),
   ]);
-  /* Tempos padrão do servidor (para a comparação do tempo
-     personalizado e para o formulário em Ajustes); se o servidor
-     ainda não tem a função, fica a tabela fixa DURATIONS. */
-  if (durR.ok && durR.data && durR.data.durations) state.defaultDurations = durR.data.durations;
-  fillDurationsForm();
   if (apptsR.ok){
-    const all = apptsR.data.appointments || [];
-    const day = all.filter(a => a.date === state.staffDate && a.status !== "cancelado");
-    const dayBlocks = blocksR.ok ? (blocksR.data.blocks || []).filter(b => b.date === state.staffDate) : [];
-    sheetDayAppts = day; sheetDayBlocks = dayBlocks;
-    renderDaySheet(day, dayBlocks);
-    $("staffSummary").innerHTML = `<div class="kv"><span>Agendamentos no dia</span><b>${day.length}</b></div>
-      <div class="kv"><span>Recebido no dia</span><b>${money(day.filter(a => a.paid).reduce((s, a) => s + a.total, 0))}</b></div>`;
-    renderUpcoming(all);
+    renderAgenda_(apptsR.data.appointments || [], blocksR.ok ? (blocksR.data.blocks || []) : []);
   } else {
     $("staffSummary").innerHTML = "";
     $("timeline").innerHTML = "";
     showApiError("Não consegui carregar a agenda agora. Toque em Hoje para tentar de novo.");
     renderUpcoming(null);
   }
-  if (membersR.ok) renderMembers(membersR.data.members || []);
-  else { const ml = $("membersList"); if (ml) ml.innerHTML = `<p class="muted">Não consegui carregar os sócios agora.</p>`; }
-  refreshCaixa();
-  loadInvestor();
-  loadCoupons();
+  loadStaffExtras_();
 }
 async function apiWithRetry(action, payload){
   try { return { ok: true, data: await api(action, payload) }; }
@@ -685,7 +716,7 @@ function openSlotActions(time){
     try {
       await api("createBlock", { token: state.staffToken, date: state.staffDate, start: time, end, reason: "Bloqueado" });
       closeApptDetail();
-      loadStaff();
+      refreshDay_();
     } catch (e){ showApiError(e.message); btn.disabled = false; btn.textContent = "Bloquear horário"; }
   }));
   document.body.appendChild(el);
@@ -763,7 +794,7 @@ function openApptDetail(a){
             try {
               await api("setPayment", { token: state.staffToken, id: a.id, paid: true, method: mb.dataset.method });
               closeApptDetail();
-              loadStaff();
+              refreshDay_();
             } catch (e){ showApiError(e.message); }
           }));
           const cancelBtn = actionsEl.querySelector("[data-method-cancel]");
@@ -777,7 +808,7 @@ function openApptDetail(a){
         else { btn.dataset.armed = "1"; btn.textContent = "Tocar de novo para confirmar o cancelamento"; return; }
       }
       closeApptDetail();
-      loadStaff();
+      refreshDay_();
     } catch (e){ showApiError(e.message); }
   }));
   /* Editar o tempo do atendimento (só agendamento ainda "agendado"):
@@ -797,7 +828,7 @@ function openApptDetail(a){
       try {
         await api("updateAppointmentMinutes", { token: state.staffToken, id: a.id, minutes: v });
         closeApptDetail();
-        loadStaff();
+        refreshDay_();
       } catch (e){ minMsg.textContent = minutesErrorText(e.message); saveBtn.disabled = false; }
     });
     const resetBtn = minPanel.querySelector("[data-min-reset]");
@@ -806,7 +837,7 @@ function openApptDetail(a){
       try {
         await api("updateAppointmentMinutes", { token: state.staffToken, id: a.id, reset: true });
         closeApptDetail();
-        loadStaff();
+        refreshDay_();
       } catch (e){ minMsg.textContent = minutesErrorText(e.message); resetBtn.disabled = false; }
     });
   }
@@ -861,7 +892,7 @@ function renderDaySheet(appts, blocks){
     div.style.right = "6px";
     div.innerHTML = `<b>🔒 ${b.start}–${b.end} · Bloqueado</b><div class="meta">${b.reason}</div>`;
     div.addEventListener("click", async () => {
-      if (div.dataset.armed){ try { await api("deleteBlock", { token: state.staffToken, id: b.id }); loadStaff(); } catch (e){ showApiError(e.message); } }
+      if (div.dataset.armed){ try { await api("deleteBlock", { token: state.staffToken, id: b.id }); refreshDay_(); } catch (e){ showApiError(e.message); } }
       else { div.dataset.armed = "1"; div.querySelector("b").textContent = "🔒 Tocar de novo para desbloquear"; }
     });
     tl.appendChild(div);
